@@ -364,5 +364,11 @@
         }
       ]
     }
-  ]
+  ],
+  "editor_sources": {
+    "rung3-add": {
+      "before": "server/steps/step2.py",
+      "after": "server/steps/step3.py"
+    }
+  }
 }

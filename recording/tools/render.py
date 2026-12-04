@@ -488,8 +488,9 @@ def source_text(v):
 
 def plan_editor(seg):
     """Marker line first (~1.8 s), the added block line by line, a save toast, a hold: 8-10 s in all."""
-    before = source_text(seg.get("before")).rstrip("\n").split("\n")
-    after = source_text(seg.get("after", seg.get("text"))).rstrip("\n").split("\n")
+    src = EDIT.get("editor_sources", {}).get(seg.get("beat"), {})   # current files instead of the captured text
+    before = source_text(src.get("before") or seg.get("before")).rstrip("\n").split("\n")
+    after = source_text(src.get("after") or seg.get("after", seg.get("text"))).rstrip("\n").split("\n")
     p = 0
     while p < min(len(before), len(after)) and before[p] == after[p]:
         p += 1
