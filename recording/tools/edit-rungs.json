@@ -370,5 +370,8 @@
       "before": "server/steps/step2.py",
       "after": "server/steps/step3.py"
     }
+  },
+  "approval_touch": {
+    "dur": 1.35
   }
 }

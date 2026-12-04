@@ -62,6 +62,14 @@
            box-shadow:0 12px 30px rgba(0,0,0,.4); }
   .toast i { width:24px; height:24px; border-radius:50%; background:#52D07A; display:inline-flex; align-items:center;
              justify-content:center; color:#06210F; font-style:normal; font-weight:700; font-size:16px; }
+  .touch-dim { position:absolute; inset:0; background:rgba(5,10,28,.84); pointer-events:none; }
+  .touch { position:absolute; left:50%; top:50%; width:720px; padding:44px 48px 42px; border-radius:22px; text-align:center;
+           background:#0F1B3D; border:1px solid #2A3A66; box-shadow:0 30px 80px rgba(0,0,0,.55); z-index:4; }
+  .touch h2 { margin:22px 0 10px; font-size:42px; font-weight:600; letter-spacing:-.01em; color:#fff; }
+  .touch p { margin:0; font-size:28px; color:#A9B4CC; }
+  .touch .glyph { position:relative; width:170px; height:170px; margin:0 auto; }
+  .touch .glyph svg { position:absolute; inset:0; width:170px; height:170px; }
+  .touch .ring { position:absolute; inset:0; border-radius:50%; border:3px solid var(--blue2); }
   .dim { position:absolute; background:rgba(10,19,43,.72); pointer-events:none; }
   .hl-box { position:absolute; border:2px solid var(--blue2); background:rgba(61,139,255,.13); border-radius:8px;
             pointer-events:none; box-shadow:0 0 0 6px rgba(61,139,255,.08); }
@@ -254,6 +262,7 @@ const R = {
   media(seg) {
     // frames of a browser or console recording; framing = eased crop regions in page fractions
     $("content").innerHTML = `<div class="frame" id="mframe"><img id="mimg"></div>`;
+    const ov = seg.overlay ? touchCard() : null;
     const img = $("mimg"), W = seg.w, H = seg.h, MAXW = 1728, MAXH = 840;
     let boxes = [];
     return { async frame(t) {
@@ -273,6 +282,7 @@ const R = {
       $("mframe").style.width = bw.toFixed(1) + "px"; $("mframe").style.height = bh.toFixed(1) + "px";
       img.style.width = W + "px"; img.style.height = H + "px";
       img.style.transform = `translate(${(-rx * W * s).toFixed(2)}px, ${(-ry * H * s).toFixed(2)}px) scale(${s.toFixed(5)})`;
+      if (ov) ov.update(t - seg.overlay.t0, seg.overlay.t1 - seg.overlay.t0);
       (seg.boxes || []).forEach((bx, j) => {
         const o = clamp01(Math.min((t - bx.t0) / 0.4, (bx.t1 - t) / 0.2));
         boxes[j] = boxes[j] || box($("mframe"), "hl-box");
@@ -284,6 +294,38 @@ const R = {
     } };
   },
 };
+
+// ---------- an illustrated fingerprint step (not a system dialog): glyph draws in, pulses, ends in a check ----------
+function touchCard() {
+  const dim = document.createElement("div"); dim.className = "touch-dim"; $("content").appendChild(dim);
+  const card = document.createElement("div"); card.className = "touch";
+  const arcs = ["M30 80 C22 66 22 40 38 28 C54 16 78 26 80 48 C81 58 79 68 76 76",
+                "M40 85 C32 71 32 49 44 41 C56 33 70 41 70 55 C70 63 68 71 64 79",
+                "M50 87 C44 75 42 61 48 53 C54 47 61 51 60 61 C59 69 56 77 54 85",
+                "M22 62 C20 46 28 26 48 19", "M58 18 C72 20 83 30 86 45"];
+  card.innerHTML = `<div class="glyph"><div class="ring"></div>
+      <svg id="fp" viewBox="0 0 100 100" fill="none" stroke="#3D8BFF" stroke-width="4.5" stroke-linecap="round">
+        ${arcs.map(d => `<path d="${d}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>`).join("")}</svg>
+      <svg id="ok" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#52D07A"/>
+        <path d="M32 51 L45 64 L69 38" fill="none" stroke="#06210F" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"
+              pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/></svg></div>
+    <h2>Touch ID</h2><p>Maya touches the fingerprint sensor</p>`;
+  $("content").appendChild(card);
+  const paths = [...card.querySelectorAll("#fp path")], ok = card.querySelector("#ok"), tick = ok.querySelector("path");
+  const ring = card.querySelector(".ring"), fp = card.querySelector("#fp");
+  return { update(u, D) {
+    const on = u >= 0 && u <= D, a = on ? Math.min(easeOut(u / 0.2), clamp01((D - u) / 0.2)) : 0;
+    dim.style.opacity = a.toFixed(3); card.style.opacity = a.toFixed(3);
+    card.style.transform = `translate(-50%, -50%) scale(${(0.96 + 0.04 * easeOut(u / 0.2)).toFixed(4)})`;
+    paths.forEach((p, k) => p.setAttribute("stroke-dashoffset", (1 - easeOut((u - 0.1 - k * 0.07) / 0.45)).toFixed(3)));
+    const pulse = clamp01((u - 0.15) / 0.7);
+    ring.style.opacity = (0.45 * (1 - pulse) * (u > 0.15 ? 1 : 0)).toFixed(3); ring.style.transform = `scale(${(0.8 + 0.45 * pulse).toFixed(3)})`;
+    const c = easeOut((u - D * 0.68) / 0.22);
+    fp.style.opacity = (1 - 0.85 * c).toFixed(3);
+    ok.style.opacity = c.toFixed(3); ok.style.transform = `scale(${(0.7 + 0.3 * c).toFixed(3)})`;
+    tick.setAttribute("stroke-dashoffset", (1 - easeOut((u - D * 0.72) / 0.2)).toFixed(3));
+  } };
+}
 
 // ---------- after xterm paints: privacy masks, URL treatment, focus on the latest exchange, camera ----------
 const lineText = (y) => { const l = term.buffer.active.getLine(y); return l ? l.translateToString(true) : ""; };

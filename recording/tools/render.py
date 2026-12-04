@@ -208,14 +208,19 @@ def match_time(i0, i1, clocks, regex, start=0):
 def build_frames(pieces):
     """pieces: [(src_from, src_to, speed)] -> (source times of each 15 fps output frame, src->output time map)."""
     src, starts, out = [], [], 0.0
-    for a, b, sp in pieces:
+    for piece in pieces:
+        a, b, sp = piece[:3]
         starts.append((a, b, sp, out))
-        n = max(1, int(round((b - a) / sp * FPS)))
-        src += [a + k / FPS * sp for k in range(n)]
+        if sp == 0:   # (t, t, 0, seconds): hold frame t, e.g. under an inserted illustration
+            n = int(round(piece[3] * FPS))
+            src += [a] * n
+        else:
+            n = max(1, int(round((b - a) / sp * FPS)))
+            src += [a + k / FPS * sp for k in range(n)]
         out += n / FPS
     def to_out(t):
         for a, b, sp, o in starts:
-            if t <= b:
+            if sp and t <= b:
                 return o + max(0.0, t - a) / sp
         return out
     return src, to_out
@@ -255,8 +260,13 @@ def plan_browser(seg, first):
     tr = tr or min(end, tc + 5)
     hold_end = min(tr, tc + (4.5 if approval else 4.0))
     lead = EDIT.get("approval_lead") if approval else None
+    touch = EDIT.get("approval_touch") if lead == "passkey" else None
     if lead == "passkey":     # ThunderID's "Confirm it's you" page comes before the transfer card
-        pieces = [(max(trim + 0.6, tc - 1.6), tc, 1.0), (tc, hold_end, 1.0)]
+        tz = tc - 0.15        # "Use passkey" was clicked; the transfer card has not appeared yet
+        pieces = [(max(trim + 0.6, tc - 1.6), tz, 1.0)]
+        if touch:             # the fingerprint step, illustrated over the held page (swap point for a real recording)
+            pieces.append((tz, tz, 0, touch.get("dur", 1.3)))
+        pieces.append((tc, hold_end, 1.0))
     else:
         pieces = [(trim + 0.4, tc, 1.6), (tc, hold_end, 1.0)] if first and not approval else [(tc + 0.1, hold_end, 1.0)]
     if hold_end < tr - 0.2:
@@ -274,7 +284,11 @@ def plan_browser(seg, first):
         keys = [{"t": 0, "region": card}]
     keys.append({"t": o_r, "region": BANK_RESULT if approval else AUTH_OK})
     locs = [[0, LOC[seg["kind"]]], [o_r, "Browser · Harbor Bank" if approval else "Browser · Claude Code"]]
-    return pieces, keys, [], locs, {"result": o_r, "card": o_c, "src": src}
+    info = {"result": o_r, "card": o_c, "src": src}
+    if touch:
+        t0 = to_out(tz)
+        info["overlay"] = {"kind": "touchid", "t0": t0, "t1": t0 + touch.get("dur", 1.3)}
+    return pieces, keys, [], locs, info
 
 
 def plan_console(seg):
@@ -464,7 +478,7 @@ def plan(seg):
         else:
             pieces, keys, boxes, locs, info = plan_browser(seg, seg is first_signin or seg is first_approval)
         src = info["src"] if "src" in info else build_frames(pieces)[0]
-        draw = {"keys": keys, "boxes": boxes, **extract(seg["video"], src, idx)}
+        draw = {"keys": keys, "boxes": boxes, "overlay": info.get("overlay"), **extract(seg["video"], src, idx)}
         dur = len(src) / FPS
         if seg.get("caption") and seg.get("peek"):
             caps.append([0.0, seg["caption"]])
