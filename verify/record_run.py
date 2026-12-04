@@ -22,6 +22,7 @@ import subprocess
 import sys
 import termios
 import time
+import uuid
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -36,6 +37,9 @@ MAYA = ("maya", "Maya@1234")
 AGENT_NAME = "Maya's Claude"
 COLS, ROWS = 100, 30
 VIEW = {"width": 1440, "height": 900}
+DPR = 2                                                                     # capture at 2x: crisp when zoomed
+VIDEO = {"width": VIEW["width"] * DPR, "height": VIEW["height"] * DPR}      # videos at twice the viewport
+HIDPI = f"--force-device-scale-factor={DPR}"   # the browser draws at device pixels, so its screencast frames are 2x
 
 shutil.rmtree(OUT, ignore_errors=True)
 (OUT / "shots").mkdir(parents=True)
@@ -47,6 +51,7 @@ T0 = time.time()
 CAST = open(OUT / "claude.cast", "w")
 CAST.write(json.dumps({"version": 2, "width": COLS, "height": ROWS}) + "\n")
 BOARD, CLIPS, LOG = [], [], open(OUT / "run.log", "w")
+PENDING = []   # screencasts, assembled into videos after the run so encoding doesn't slow the live beats
 BEAT = "rung1-read"
 
 
@@ -271,10 +276,59 @@ def add_passkey(page):
     cdp.send("WebAuthn.addCredential", {"authenticatorId": authenticator, "credential": credential})
 
 
-def new_context(p, sub):
-    b = p.chromium.launch(args=[f"--ignore-certificate-errors-spki-list={spki_hash()}"])
-    ctx = b.new_context(ignore_https_errors=True, viewport=VIEW, record_video_dir=str(OUT / sub),
-                        record_video_size=VIEW, color_scheme="dark")
+class Screencast:
+    """True 2x video. Playwright's recorder puts 1x frames in a 2x video, so record Chromium's screencast instead:
+    each frame at device pixels with its timestamp, assembled at the real timing (25 fps webm) after the run."""
+
+    def __init__(self, page, sub):
+        self.video = OUT / sub / f"page@{uuid.uuid4().hex}.webm"
+        self.frames_dir = self.video.with_suffix(".frames")
+        self.frames_dir.mkdir(parents=True)
+        self.frames, self.end = [], None
+        self.cdp = page.context.new_cdp_session(page)
+        self.cdp.send("Emulation.setDeviceMetricsOverride", {**VIEW, "deviceScaleFactor": DPR, "mobile": False})
+        self.cdp.on("Page.screencastFrame", self.frame)
+        self.start = time.time()
+        self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 95, "maxWidth": VIDEO["width"],
+                                               "maxHeight": VIDEO["height"], "everyNthFrame": 1})
+
+    def frame(self, ev):
+        if self.end is not None:
+            return
+        path = self.frames_dir / f"{len(self.frames):05d}.jpg"
+        path.write_bytes(base64.b64decode(ev["data"]))
+        self.frames.append((ev["metadata"]["timestamp"] - self.start, path))
+        self.cdp.send("Page.screencastFrameAck", {"sessionId": ev["sessionId"]})
+
+    def stop(self):
+        self.cdp.send("Page.stopScreencast")
+        self.end = time.time() - self.start
+        PENDING.append(self)
+        return str(self.video)
+
+    def assemble(self):
+        seq = self.frames_dir / "seq"
+        seq.mkdir()
+        self.frames.sort()
+        k = 0
+        for n in range(round(self.end * 25)):   # every 1/25 s, the latest screencast frame at that moment
+            while k + 1 < len(self.frames) and self.frames[k + 1][0] <= n / 25:
+                k += 1
+            (seq / f"{n:05d}.jpg").symlink_to(self.frames[k][1])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "25", "-i", str(seq / "%05d.jpg"), "-c:v", "libvpx-vp9",
+                        "-crf", "18", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p",
+                        str(self.video)], check=True)
+        length = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(self.video)],
+                                capture_output=True, text=True).stdout.strip()
+        gaps = [b[0] - a[0] for a, b in zip(self.frames, self.frames[1:])]
+        say(f"video {self.video.relative_to(OUT)}: {len(self.frames)} frames over {self.end:.2f}s, video {float(length):.2f}s, "
+            f"largest gap {max(gaps, default=0):.2f}s")
+        shutil.rmtree(self.frames_dir)
+
+
+def new_context(p):
+    b = p.chromium.launch(args=[f"--ignore-certificate-errors-spki-list={spki_hash()}", HIDPI])
+    ctx = b.new_context(ignore_https_errors=True, viewport=VIEW, device_scale_factor=DPR, color_scheme="dark")
     return b, ctx
 
 
@@ -291,8 +345,9 @@ def type_sign_in(page):
 
 def browser_sign_in(url, grant, shot, caption):
     with sync_playwright() as p:
-        b, ctx = new_context(p, "signin")
+        b, ctx = new_context(p)
         page = ctx.new_page()
+        cast = Screencast(page, "signin")
         start = now()
         page.goto(url)
         page.locator("input[name=username]").wait_for(timeout=30000)
@@ -317,7 +372,7 @@ def browser_sign_in(url, grant, shot, caption):
             page.wait_for_timeout(600)
             page.get_by_role("button", name="Allow").click()
         page.wait_for_timeout(2500)
-        path = str(page.video.path())
+        path = cast.stop()
         ctx.close()
         b.close()
     CLIPS.append({"kind": "signin", "start": start, "end": now(), "video": path, "caption": caption})
@@ -326,8 +381,9 @@ def browser_sign_in(url, grant, shot, caption):
 
 def browser_approve(url, mode):
     with sync_playwright() as p:
-        b, ctx = new_context(p, "approval")
+        b, ctx = new_context(p)
         page = ctx.new_page()
+        cast = Screencast(page, "approval")
         add_passkey(page)
         start = now()
         page.goto(url)
@@ -350,7 +406,7 @@ def browser_approve(url, mode):
         page.wait_for_timeout(2500)
         page.screenshot(path=str(OUT / "shots" / ("approved.png" if mode != "deny" else "not-approved.png")))
         body = re.sub(r"\s+", " ", page.inner_text("body"))[:80]
-        path = str(page.video.path())
+        path = cast.stop()
         ctx.close()
         b.close()
     what = "Maya approves the exact transfer on ThunderID's page" if mode != "deny" else \
@@ -402,12 +458,12 @@ def cli_login(grant):
 def peek(name, url_login, path_steps, shots_at):
     """A short human-paced console clip and stills (login trimmed)."""
     with sync_playwright() as p:
-        b = p.chromium.launch()
-        ctx = b.new_context(ignore_https_errors=True, viewport=VIEW, record_video_dir=str(OUT / "peeks" / name),
-                            record_video_size=VIEW, color_scheme="dark")
+        b = p.chromium.launch(args=[HIDPI])
+        ctx = b.new_context(ignore_https_errors=True, viewport=VIEW, device_scale_factor=DPR, color_scheme="dark")
         page = ctx.new_page()
         page.set_default_timeout(20000)
-        started = time.time()
+        cast = Screencast(page, f"peeks/{name}")
+        started = cast.start
         user, password, base = url_login
         page.goto(f"{base}/console")
         page.locator("input[name=username]").wait_for(timeout=30000)
@@ -425,8 +481,9 @@ def peek(name, url_login, path_steps, shots_at):
             page.wait_for_timeout(1800)
             if i in shots_at:
                 page.screenshot(path=str(OUT / "peeks" / f"{name}-{shots_at[i]}.png"))
+                page.screenshot(path=str(OUT / "peeks" / f"{name}-{shots_at[i]}-full.png"), full_page=True)
         page.wait_for_timeout(1200)
-        video = str(page.video.path())
+        video = cast.stop()
         ctx.close()
         b.close()
     (OUT / "peeks" / f"{name}.json").write_text(json.dumps({"video": video, "trim": trim}))
@@ -476,7 +533,7 @@ def bank_still(name, wait=2.5):
     """A still of the bank screen (http://localhost:8001): balances, the check pill and the decision lines."""
     with sync_playwright() as p:
         b = p.chromium.launch()
-        page = b.new_page(viewport=VIEW, color_scheme="dark")
+        page = b.new_page(viewport=VIEW, device_scale_factor=DPR, color_scheme="dark")
         page.goto("http://localhost:8001/")
         page.wait_for_timeout(int(wait * 1000))   # the screen polls the bank's state
         page.screenshot(path=str(OUT / "shots" / f"{name}.png"))
@@ -557,3 +614,5 @@ finally:
     decisions = [re.sub(r"\x1b\[[0-9;]*m", "", l).strip() for l in (DEMO / "thunderid" / "server.log").read_text().splitlines()
                  if re.search(r"ALLOW|DENY|WAIT", l)]
     say("server decisions (last 12):\n  " + "\n  ".join(decisions[-12:]))
+    for cast in PENDING:
+        cast.assemble()

@@ -75,7 +75,7 @@
             pointer-events:none; box-shadow:0 0 0 6px rgba(61,139,255,.08); }
   .frame { position:relative; border-radius:16px; overflow:hidden; border:1px solid var(--edge);
            box-shadow:0 24px 70px rgba(0,0,0,.45); background:#0B1633; }
-  .frame img { position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform; }
+  .frame img { position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform; image-rendering:high-quality; }
   #card { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; padding:0 150px; }
   #card .ell { position:absolute; right:0; top:0; height:100%; opacity:.9; z-index:0; }
   #card > :not(.ell) { position:relative; z-index:1; }
@@ -261,14 +261,19 @@ const R = {
   },
   media(seg) {
     // frames of a browser or console recording; framing = eased crop regions in page fractions
-    $("content").innerHTML = `<div class="frame" id="mframe"><img id="mimg"></div>`;
+    $("content").innerHTML = `<div class="frame" id="mframe"><img id="mimg"><img id="mghost"></div>`;
+    const ghost = $("mghost");
     const ov = seg.overlay ? touchCard() : null;
     const img = $("mimg"), W = seg.w, H = seg.h, MAXW = 1728, MAXH = 840;
     let boxes = [];
     return { async frame(t) {
-      const i = seg.frames[Math.min(seg.frames.length - 1, Math.floor(t * 15 + 1e-6))];
-      const src = `${seg.dir}/${String(i).padStart(5, "0")}.jpg`;
+      const fr = (tt) => `${seg.dir}/${String(seg.frames[Math.max(0, Math.min(seg.frames.length - 1, Math.floor(tt * 15 + 1e-6)))]).padStart(5, "0")}.jpg`;
+      const src = fr(t);
       if (!img.src.endsWith(src)) { img.src = src; await img.decode().catch(() => {}); }
+      // a trimmed stretch: the frame before the jump dissolves into the frame after it (0.25 s)
+      const jt = (seg.jumps || []).find(j => t >= j && t - j < 0.25);
+      if (jt !== undefined) { const g = fr(jt - 1 / 15); if (!ghost.src.endsWith(g)) { ghost.src = g; await ghost.decode().catch(() => {}); }
+        ghost.style.opacity = (1 - (t - jt) / 0.25).toFixed(3); } else ghost.style.opacity = 0;
       // region at time t: hold each key, ease into it over its own "ease" seconds
       let r = seg.keys[0].region;
       for (let k = 1; k < seg.keys.length; k++) {
@@ -282,6 +287,7 @@ const R = {
       $("mframe").style.width = bw.toFixed(1) + "px"; $("mframe").style.height = bh.toFixed(1) + "px";
       img.style.width = W + "px"; img.style.height = H + "px";
       img.style.transform = `translate(${(-rx * W * s).toFixed(2)}px, ${(-ry * H * s).toFixed(2)}px) scale(${s.toFixed(5)})`;
+      ghost.style.width = img.style.width; ghost.style.height = img.style.height; ghost.style.transform = img.style.transform;
       if (ov) ov.update(t - seg.overlay.t0, seg.overlay.t1 - seg.overlay.t0);
       (seg.boxes || []).forEach((bx, j) => {
         const o = clamp01(Math.min((t - bx.t0) / 0.4, (bx.t1 - t) / 0.2));
@@ -414,6 +420,13 @@ function decorate(t, re, seg) {
       top = Math.max(top, vis[Math.min(e, vis.length - 1)].offsetTop + rowTop()); }
     if (hlRow) { const ht = hlRow.offsetTop + rowTop(); if (ht - 20 < top) top = Math.max(0, ht - 20); }
   }
+  const jt = (seg.jumps || []).find(j => t >= j && t - j < 0.7);
+  pan.style.opacity = jt !== undefined && t - jt < 0.3 ? (0.65 + 0.35 * (t - jt) / 0.3).toFixed(3) : "1";
+  let mark = document.getElementById("waitmark");
+  if (!mark) { mark = document.createElement("div"); mark.id = "waitmark"; mark.textContent = "…";
+    mark.style.cssText = "position:absolute; right:22px; top:4px; font:600 26px Sora; color:#8FA3D1; letter-spacing:.1em";
+    $("view").parentElement.querySelector(".bar").appendChild(mark); }
+  mark.style.opacity = jt !== undefined ? Math.min(1, (0.7 - (t - jt)) / 0.25).toFixed(3) : "0";
   const p = term.pan;
   if (!p.init || seg.snapPan) { p.y = top; p.init = true; seg.snapPan = false; } else p.y += (top - p.y) * 0.4;
   pan.style.transform = `translateY(${(-p.y).toFixed(1)}px)`;

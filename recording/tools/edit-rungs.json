@@ -1,4 +1,7 @@
 {
+  "_speed": "speed: the fastest anything plays (typing, UI actions, browser clips, sign-in). Long waits are trimmed (start and end kept, quick dissolve over the jump), never sped up. speed_overrides: [{beat, kind?, speed, uncapped?}] sets one segment's limit, still capped by speed unless uncapped is true; a storyboard segment may also carry its own \"speed\".",
+  "speed": 1.5,
+  "speed_overrides": [],
   "name": "rungs",
   "video": "harbor-bank-demo.mp4",
   "clips_dir": "clips",
@@ -22,12 +25,12 @@
       ],
       "chip": [
         "Step 1",
-        "· Connect and read"
+        "· Identity"
       ],
       "card": {
         "label": "Low risk",
-        "title": "1 · Connect and read",
-        "sub": "Only Maya's agent, only for this server, only reading"
+        "title": "1 · Identity",
+        "sub": "A token for this server"
       },
       "clips": {
         "rung1-read": "rung1-read"
@@ -40,12 +43,12 @@
       ],
       "chip": [
         "Step 2",
-        "· Ask for more when needed"
+        "· Permission"
       ],
       "card": {
         "label": "Medium risk",
-        "title": "2 · Ask for more when needed",
-        "sub": "Maya adds transfer only when the agent asks"
+        "title": "2 · Permission",
+        "sub": "Only what Maya allowed, when needed"
       },
       "clips": {
         "rung2-act": "rung2-act"
@@ -60,12 +63,12 @@
       ],
       "chip": [
         "Step 3",
-        "· Confirm each transfer"
+        "· Intent"
       ],
       "card": {
         "label": "High risk",
-        "title": "3 · Confirm each transfer",
-        "sub": "Money moves only for the transfer Maya confirms"
+        "title": "3 · Intent",
+        "sub": "Maya confirms this exact transfer"
       },
       "clips": {
         "rung3-add": "rung3-add",

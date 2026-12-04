@@ -5,9 +5,9 @@ secured with ThunderID. The talk climbs a risk ladder: the higher the risk, the 
 
 | Step | Risk | Control | MCP spec | ThunderID |
 |---|---|---|---|---|
-| 1 · Connect and read | low | A token issued for this server, through Maya's own agent | 401 + protected resource metadata, OAuth with PKCE, audience | Personal agent registered by Maya (`sub` = Maya, `act` = her agent), MCP resource server, introspection on every call |
-| 2 · Ask for more when needed | medium | Each tool needs its permission and Maya's consent | 403 `insufficient_scope`, step-up | Tool permissions, consent screen |
-| 3 · Confirm each transfer | high | Maya confirms exactly this transfer with her passkey; over $2,000 is refused | URL elicitation (2025-11-25) | Transfer intent (RAR) with limit and decrease-only, pushed request, passkey sign-in (`acr` = `phr`) the server checks, confirmation page |
+| 1 · Identity | low | A token issued for this server, through Maya's own agent | 401 + protected resource metadata, OAuth with PKCE, audience | Personal agent registered by Maya (`sub` = Maya, `act` = her agent), MCP resource server, introspection on every call |
+| 2 · Permission | medium | Each tool needs its permission and Maya's consent | 403 `insufficient_scope`, step-up | Tool permissions, consent screen |
+| 3 · Intent | high | Maya approves exactly this transfer after a fresh passkey sign-in; over $2,000 is refused | URL elicitation (2025-11-25) | Transfer intent (RAR) with limit and decrease-only, pushed request, passkey sign-in (`acr` = `phr`) the server checks, confirmation page |
 | Closing · Audit | after | Every access and every decision is on record | | Audit events: who got access, through which agent, beside the server's own decision log |
 
 The server also checks that an account belongs to the caller (`OnlyYourOwnAccounts`): the bank's own data rule.
@@ -124,8 +124,8 @@ Claude says so ("ThunderID refused this transfer before asking Maya (invalid_aut
 Why a passkey for approvals only: signing the agent in (steps 1 and 2) uses Maya's password; moving money needs a
 phishing-resistant sign-in on her own device, which her agent cannot use. Harbor's server asks for it in the
 approval request (`acr_values=phr`, `max_age=0`) and checks the approval's ID token itself (`acr` = `phr`,
-`auth_time` after the request), because ThunderID falls back to the app's own sign-in options when a request's
-`acr_values` cannot be met.
+`auth_time` after the request): if none of the requested `acr_values` is configured for the app, ThunderID uses
+the app's own list instead of refusing, so the server does not rely on it.
 
 ## Between run-throughs
 

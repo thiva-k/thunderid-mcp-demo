@@ -8,6 +8,11 @@ clip names. Outputs: one clip per beat (clips_dir/<name>.mp4, for the slides) an
 recording/. Every segment is drawn by stage.html and screenshotted at 15 fps; segments are joined with hard cuts
 (fades to the navy background happen inside a segment, next to title cards).
 
+Speed: nothing plays faster than EDIT["speed"] (default 1.5x): typing, UI actions, browser clips, sign-in. A segment may
+set its own "speed" (in the storyboard, or in EDIT["speed_overrides"] as {beat, kind?, speed, uncapped?}); it is still
+capped by the global value unless it says "uncapped": true. Long waits (Claude thinking, a page sitting idle) are never
+sped up: they are trimmed, keeping ~0.7 s of the start and ~0.6 s of the end, with a quick dissolve over the jump.
+
 The terminal is replayed from the raw cast at the recorded size; masks and highlights are applied to the rendered
 rows, never to the stream. Browser and console recordings are re-timed (waits cut, typing sped up) and framed on the
 component that matters (consent card, approval card, Suspend dialog, Suspended banner), see plan_*.
@@ -24,12 +29,14 @@ ap.add_argument("--out")
 ap.add_argument("--clips")
 ap.add_argument("--no-video", action="store_true")
 ap.add_argument("--no-clips", action="store_true")
+ap.add_argument("--dpr", type=float, default=1.0, help="screenshot scale: 1 = 1920x1080, 1.3333 = 2560x1440")
 A = ap.parse_args()
 EDIT = json.loads(Path(A.edit).read_text())
 RUN = Path(A.run).resolve()
 OUT = Path(A.out).resolve() if A.out else TOOLS.parent / EDIT.get("video", "harbor-bank-demo.mp4")
 CLIPS = Path(A.clips).resolve() if A.clips else TOOLS.parent / EDIT.get("clips_dir", "clips")
-WORK = RUN / f"render-{EDIT.get('name', 'video')}"; shutil.rmtree(WORK, ignore_errors=True); WORK.mkdir()
+WORK = RUN / f"render-{EDIT.get('name', 'video')}{'' if A.dpr == 1 else f'-{A.dpr:g}x'}"
+shutil.rmtree(WORK, ignore_errors=True); WORK.mkdir()
 CHAPTER_OF = {beat: ch for ch in EDIT["chapters"] for beat in ch["beats"]}
 EXCLUDE = set(EDIT.get("exclude_beats", []))
 FPS = 15
@@ -167,31 +174,56 @@ SPIN_ON = re.compile(r"[A-Z][a-z]+…")
 SPIN_OFF = re.compile(r"for\d+s·done|done\d+:\d+|wantstoopenaURL|needsadditionalpermissions|Re-authenticate|Authenticated")
 
 
-def pace(i0, i1, t0):
-    """Output clock for cast events i0..i1: gaps capped at 0.6 s, typing 2.5x, spinner waits 4x; hidden events
-    land on the next visible frame. Returns (clocks, end) where end is where the shot should stop."""
-    clocks, clock, prev, spinning, pend = [], 0.0, t0, False, []
+LEAD_IN, LEAD_OUT = 0.7, 0.6   # what is kept of a trimmed wait
+
+
+def pace(i0, i1, t0, cap=1.5):
+    """Output clock for cast events i0..i1, never faster than `cap`: typing plays at `cap`; a gap with no output is cut
+    to 0.6 s (the screen does not change); a long spinner wait keeps LEAD_IN of its start and LEAD_OUT of its end and
+    jumps over the middle. Hidden events land on the next visible frame. Returns (clocks, end, jump times)."""
+    spans, start = [], None
+    for i in range(i0, i1):
+        p = squash(plain(cast[i][2]))
+        if start is None and SPIN_ON.search(p) and not SPIN_OFF.search(p):
+            start = cast[i][0]
+        elif start is not None and SPIN_OFF.search(p):
+            spans.append((start, cast[i][0])); start = None
+    if start is not None and i1 > i0:
+        spans.append((start, cast[i1 - 1][0]))
+    cuts = [(a + LEAD_IN, b - LEAD_OUT) for a, b in spans if b - a > LEAD_IN + LEAD_OUT + 0.4]
+    clocks, clock, prev, pend, jumps, jumping = [], 0.0, t0, [], [], False
     for i in range(i0, i1):
         e = cast[i]
+        if any(x < e[0] < y for x, y in cuts):      # inside a trimmed wait: written with the first frame after it
+            pend.append(i); clocks.append(None); prev = e[0]; jumping = True; continue
         if is_hidden(e[0]):
             pend.append(i); clocks.append(None); prev = e[0]; continue
         p = squash(plain(e[2]))
         gap = min(0.6, max(0.0, e[0] - prev))
-        if spinning:
-            gap *= 0.25
-        elif len(p) == 1 and len(e[2]) < 140:
-            gap *= 0.4
-        if SPIN_ON.search(p) and not SPIN_OFF.search(p):
-            spinning = True
-        if SPIN_OFF.search(p):
-            spinning = False
-        clock += 0 if pend else gap
+        spinning = any(a <= e[0] <= b for a, b in spans)
+        if len(p) == 1 and len(e[2]) < 140 and not spinning:
+            gap /= cap                               # typing
+        if jumping:
+            clock += 1 / FPS; jumps.append(clock); jumping = False
+        else:
+            clock += 0 if pend else gap
         for j in pend:
             clocks[j - i0] = clock
         pend = []
         clocks.append(clock); prev = e[0]
     last = max([c for c in clocks if c is not None], default=0.0)
-    return [c if c is not None else 1e9 for c in clocks], last
+    return [c if c is not None else 1e9 for c in clocks], last, jumps
+
+
+def cap_for(seg):
+    """The speed limit for a segment: the global "speed", or the segment's own (capped unless it says uncapped)."""
+    base = float(EDIT.get("speed", 1.5))
+    rule = next((r for r in EDIT.get("speed_overrides", []) if r.get("beat") == seg.get("beat")
+                 and r.get("kind") in (None, seg.get("kind") or seg.get("type"))), None)
+    own = seg.get("speed", rule.get("speed") if rule else None)
+    if own is None:
+        return base
+    return float(own) if (seg.get("speed_uncapped") or (rule or {}).get("uncapped")) else min(float(own), base)
 
 
 def match_time(i0, i1, clocks, regex, start=0):
@@ -207,8 +239,10 @@ def match_time(i0, i1, clocks, regex, start=0):
 # ---------- media: re-time and frame ----------
 def build_frames(pieces):
     """pieces: [(src_from, src_to, speed)] -> (source times of each 15 fps output frame, src->output time map)."""
-    src, starts, out = [], [], 0.0
+    src, starts, out, jumps = [], [], 0.0, []
     for piece in pieces:
+        if piece == "jump":   # a trimmed stretch: the next piece starts with a quick dissolve
+            jumps.append(out); continue
         a, b, sp = piece[:3]
         starts.append((a, b, sp, out))
         if sp == 0:   # (t, t, 0, seconds): hold frame t, e.g. under an inserted illustration
@@ -223,6 +257,7 @@ def build_frames(pieces):
             if sp and t <= b:
                 return o + max(0.0, t - a) / sp
         return out
+    to_out.jumps = jumps
     return src, to_out
 
 
@@ -239,6 +274,44 @@ def extract(video, src_times, idx):
     return {"dir": out.as_uri(), "frames": frames, "w": w, "h": h}
 
 
+_normal = {}
+
+
+def normalize(video):
+    """Some 2x recordings draw the page at 1x in the top-left quarter of the frame (grey padding around it) in most
+    frames and full-size in a few. Rebuild such a video so every frame shows the whole page at one consistent sharpness:
+    quarter frames are scaled up, the occasional full-size frame is matched to them (no sharpness flicker)."""
+    video = str(video)
+    if video in _normal:
+        return _normal[video]
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate",
+                            "-of", "csv=p=0", video], capture_output=True, text=True).stdout.strip().split(",")
+    w, h, (num, den) = int(probe[0]), int(probe[1]), probe[2].split("/")
+    fps = float(num) / float(den or 1)
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-i", video, "-fps_mode", "passthrough", "-vf",
+                          "crop=iw/2:ih/2:iw/2:ih/2,signalstats,metadata=print", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    lo = [int(x) for x in re.findall(r"YMIN=(\d+)", err)]
+    hi = [int(x) for x in re.findall(r"YMAX=(\d+)", err)]
+    quarter = [a >= 110 and b <= 140 for a, b in zip(lo, hi)]   # flat mid-grey: padding, the page is in the top-left
+    if not any(quarter):
+        _normal[video] = video
+        return video
+    d = WORK / f"norm{len(_normal):02d}"; (d / "q").mkdir(parents=True); (d / "f").mkdir()
+    ffmpeg("-i", video, "-fps_mode", "passthrough", "-vf", f"crop=iw/2:ih/2:0:0,scale={w}:{h}:flags=lanczos", "-q:v", "2", str(d / "q" / "%05d.jpg"))
+    ffmpeg("-i", video, "-fps_mode", "passthrough", "-vf", f"scale=iw/2:ih/2:flags=lanczos,scale={w}:{h}:flags=lanczos", "-q:v", "2", str(d / "f" / "%05d.jpg"))
+    n = min(len(quarter), len(list((d / "q").glob("*.jpg"))), len(list((d / "f").glob("*.jpg"))))
+    lst = d / "list.txt"
+    lst.write_text("".join(f"file '{d / ('q' if quarter[k] else 'f') / f'{k + 1:05d}.jpg'}'\nduration {1 / fps:.5f}\n" for k in range(n)))
+    out = d / "normal.mp4"
+    ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-fps_mode", "cfr", "-r", f"{fps:g}", "-c:v", "libx264", "-crf", "12",
+           "-preset", "fast", "-pix_fmt", "yuv420p", str(out))
+    shutil.rmtree(d / "q"); shutil.rmtree(d / "f")
+    print(f"normalized {Path(video).name}: {sum(quarter[:n])} of {n} frames had the page in a quarter of the frame", flush=True)
+    _normal[video] = str(out)
+    return str(out)
+
+
 def card_events(video, trim):
     """(consent/approval card appears, result page appears) from changes inside the card area."""
     c = [t for t in changes(video, "crop=iw*0.36:ih*0.6:iw*0.55:ih*0.12", 0.02) if t >= max(1.0, trim)]
@@ -252,6 +325,7 @@ def plan_browser(seg, first):
     """Sign-in / approval page: the form once (first sign-in), later straight to the card; the card framed tight;
     the page it ends on (Claude Code's or the bank's) for 0.9 s, cropped to its message."""
     video, trim, approval = seg["video"], seg.get("trim", 0), seg.get("kind") == "approval"
+    cap = cap_for(seg)
     tc, tr = card_events(video, trim)
     end = duration(video) - 0.3
     if tc is None:   # nothing to sign in to: the page is a message (sign-in refused), shown cropped to it
@@ -268,14 +342,18 @@ def plan_browser(seg, first):
             pieces.append((tz, tz, 0, touch.get("dur", 1.3)))
         pieces.append((tc, hold_end, 1.0))
     else:
-        pieces = [(trim + 0.4, tc, 1.6), (tc, hold_end, 1.0)] if first and not approval else [(tc + 0.1, hold_end, 1.0)]
-    if hold_end < tr - 0.2:
-        pieces.append((hold_end, tr, max(1.0, (tr - hold_end) / 0.4)))
+        pieces = [(trim + 0.4, tc, cap), (tc, hold_end, 1.0)] if first and not approval else [(tc + 0.1, hold_end, 1.0)]
+    rest = tr - hold_end
+    if rest > 0.9:            # the page sits idle: keep the last moments (the click), trim the wait
+        pieces += ["jump", (tr - LEAD_OUT, tr, 1.0)]
+    elif rest > 0.05:
+        pieces.append((hold_end, tr, min(cap, max(1.0, rest / 0.6))))
     settle = 0.0 if approval else 0.5   # Claude Code's page draws its check mark first
     pieces.append((tr + settle, min(end, tr + settle + 0.9), 1.0))
     src, to_out = build_frames(pieces)
     card = APPROVAL if approval else (CONSENT if first else CONSENT_MORE)
     o_c, o_r = to_out(tc), to_out(tr)
+    jumps = to_out.jumps
     if lead == "passkey":
         keys = [{"t": 0, "region": PASSKEY}, {"t": o_c + 0.05, "region": card, "ease": 0.5}]
     elif first:   # one of the few zooms: from the wider view into the card as it appears
@@ -284,7 +362,7 @@ def plan_browser(seg, first):
         keys = [{"t": 0, "region": card}]
     keys.append({"t": o_r, "region": BANK_RESULT if approval else AUTH_OK})
     locs = [[0, LOC[seg["kind"]]], [o_r, "Browser · Harbor Bank" if approval else "Browser · Claude Code"]]
-    info = {"result": o_r, "card": o_c, "src": src}
+    info = {"result": o_r, "card": o_c, "src": src, "jumps": jumps}
     if touch:
         t0 = to_out(tz)
         info["overlay"] = {"kind": "touchid", "t0": t0, "t1": t0 + touch.get("dur", 1.3)}
@@ -312,13 +390,16 @@ def plan_console(seg):
     td, tb = longest[0], longest[-1] + 0.1
     c = [t for t in changes(video, "", 0.015) if trim + 0.5 < t < td - 0.5]
     tdet = c[-1] if c else max(trim + 0.7, td - 2.0)
-    pieces = [(max(tdet + 0.3, td - 1.8), td, 1.0), (td, tb, max(1.0, (tb - td) / 2.2)), (tb, min(end, tb + 2.4), 1.0)]
+    cap = cap_for(seg)
+    dialog = [(td, tb, max(1.0, min(cap, (tb - td) / 2.2)))] if (tb - td) / cap <= 2.6 else \
+        [(td, td + 1.2, cap), "jump", (tb - 1.0, tb, cap)]
+    pieces = [(max(tdet + 0.3, td - 1.8), td, 1.0), *dialog, (tb, min(end, tb + 2.4), 1.0)]
     src, to_out = build_frames(pieces)
     o_d, o_b = to_out(td), to_out(tb)
     keys = [{"t": 0, "region": AGENT}, {"t": o_d + 0.1, "region": DIALOG, "ease": 0.6},
             {"t": o_b + 0.1, "region": SUSPENDED, "ease": 0.6}]
     boxes = [{"t0": o_d + 0.8, "t1": o_b, "rect": SUSPEND_BTN}, {"t0": o_b + 0.7, "t1": 1e9, "rect": BANNER}]
-    return pieces, keys, boxes, [[0, LOC["console"]]], {"src": src, "result": o_b}
+    return pieces, keys, boxes, [[0, LOC["console"]]], {"src": src, "result": o_b, "jumps": to_out.jumps}
 
 
 def anchor(expr, c, end):
@@ -372,6 +453,8 @@ for n, seg in enumerate(segs):
         elif nxt is not None and nxt["type"] == "claude" and nxt.get("fresh"):
             pending_prompt = "startup"     # Claude Code starting: its banner screen is not shown
         cut = True
+    if seg.get("video") and not cut:
+        seg = {**seg, "video": normalize(seg["video"])}
     if seg["type"] == "claude":
         seg = {**seg, "i0": first_at_or_after(seg["t0"]), "i1": first_at_or_after(seg["t1"])}
         seg["fresh_at"] = seg["i0"]
@@ -394,7 +477,7 @@ for n, seg in enumerate(segs):
 for rule in EDIT.get("cut", []):
     for seg in order:
         if seg["type"] == "claude" and not seg["skip"] and seg.get("beat") == rule["beat"]:
-            clocks, _ = pace(seg["i0"], seg["i1"], seg["t0"])
+            clocks, _, _ = pace(seg["i0"], seg["i1"], seg["t0"], cap_for(seg))
             _, k = match_time(seg["i0"], seg["i1"], clocks, rule["on"])
             if k is not None:
                 seg["i1"] = seg["i0"] + k
@@ -413,7 +496,7 @@ def plan(seg):
     beat, script = seg.get("beat"), SCRIPT.get(seg.get("beat"), [])
     caps, draw = [], {}
     if seg["type"] == "shell":
-        t_type = min(0.6, max(0.05, len(seg["cmd"]) / 300))
+        t_type = 0.05   # the command appears at once: no typing is faked
         hl = seg.get("highlight", DEFAULT_HL.get((rung(beat), "shell")))
         out_at = 0.25 + t_type + 0.25
         out_lines = seg.get("out", "").split("\n") if seg.get("out") else []
@@ -435,7 +518,7 @@ def plan(seg):
             dur = max(dur, t + 2.8)
         locs = [[0, LOC.get(seg.get("window"), seg.get("window") or "Terminal")]]
     elif seg["type"] == "claude":
-        clocks, last = pace(seg["i0"], seg["i1"], seg["t0"])
+        clocks, last, jumps = pace(seg["i0"], seg["i1"], seg["t0"], cap_for(seg))
         hl = seg.get("highlight", DEFAULT_HL.get((rung(beat), "claude")))
         hl_at, _ = match_time(seg["i0"], seg["i1"], clocks, hl) if hl else (None, None)
         k0, ends = 0, [last + 1.0]
@@ -451,7 +534,7 @@ def plan(seg):
         dur = max(ends)
         draw = {"i0": seg["i0"], "i1": seg["i1"], "clock": clocks, "fresh": bool(seg.get("fresh")),
                 "freshAt": seg.get("fresh_at", seg["i0"]), "prompt": seg.get("prompt"),
-                "cols": COLS, "rows": ROWS, "hl": hl, "hlAt": hl_at}
+                "cols": COLS, "rows": ROWS, "hl": hl, "hlAt": hl_at, "jumps": jumps}
         locs = [[0, LOC["Claude terminal"] if seg.get("prompt") else LOC["claude"]]]
     elif seg["type"] in ("editor", "file"):
         draw, dur = plan_editor(seg)
@@ -478,8 +561,10 @@ def plan(seg):
         else:
             pieces, keys, boxes, locs, info = plan_browser(seg, seg is first_signin or seg is first_approval)
         src = info["src"] if "src" in info else build_frames(pieces)[0]
-        draw = {"keys": keys, "boxes": boxes, "overlay": info.get("overlay"), **extract(seg["video"], src, idx)}
+        draw = {"keys": keys, "boxes": boxes, "overlay": info.get("overlay"), "jumps": info.get("jumps", []),
+                **extract(seg["video"], src, idx)}
         dur = len(src) / FPS
+        print(f"     media {Path(seg['video']).parent.name}/{Path(seg['video']).name}: card {info.get('card')} result {info.get('result')}", flush=True)
         if seg.get("caption") and seg.get("peek"):
             caps.append([0.0, seg["caption"]])
         while not seg.get("peek") and script and "clip" in script[0] and script[0]["clip"] == (seg.get("kind") or seg["type"]):
@@ -536,6 +621,7 @@ def peeks_after(ch):
             continue
         meta = json.loads(f.read_text())
         if Path(meta["video"]).exists():
+            meta["video"] = normalize(meta["video"])
             out.append({**PEEK_DEFAULT, **meta, **p, "type": "console", "peek": True, "beat": ch["beats"][0]})
     return out
 
@@ -634,7 +720,7 @@ for n, i in enumerate(shown_idx):
 parts = {}
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=["--allow-file-access-from-files"])
-    page = b.new_page(viewport={"width": 1920, "height": 1080})
+    page = b.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=A.dpr)
     page.goto((TOOLS / "stage.html").as_uri())
     page.wait_for_function("() => window.Terminal && document.fonts.status === 'loaded'", timeout=30000)
     page.evaluate("""() => Promise.all(['600 40px Sora', '28px "JetBrains Mono"', '28px "Noto Sans Symbols 2"',

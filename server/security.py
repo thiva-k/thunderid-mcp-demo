@@ -208,8 +208,8 @@ async def _redeem(params: dict, verifier: str, detail: dict, sub: str, sign_in: 
     approval = await _approval_verifier.verify_token(token.get("access_token", ""))
     if approval is None or approval.claims.get("sub") != sub:   # the person who confirmed is the caller
         return None
-    # ThunderID falls back to the app's own sign-in options when a request's acr_values can't be met, so the
-    # server checks how Maya signed in itself: the ID token's acr, and auth_time no older than this request.
+    # If none of the requested acr_values is configured for the app, ThunderID uses the app's own list instead of
+    # refusing, so the server checks how Maya signed in itself: the ID token's acr, and auth_time after this request.
     signed_in = await _id_token_verifier.verify_token(token.get("id_token", ""))
     claims = signed_in.claims if signed_in else {}
     if signed_in is None:

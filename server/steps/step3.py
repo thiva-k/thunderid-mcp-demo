@@ -65,7 +65,7 @@ http_middleware = [security.require_scopes(TOOL_SCOPES)]
 
 
 # ── Check 3 · On whose data? ───────────────────────────────────────────────────
-# No token can say who owns account 4821. Only the bank knows.
+# The token doesn't say who owns account 4821; the bank's records do.
 class OnlyYourOwnAccounts(Middleware):
     async def on_call_tool(self, context, call_next):
         args = context.message.arguments
