@@ -62,7 +62,7 @@ so you do this once. To undo it:
 ```bash
 ./demo prepare    # fresh ThunderID, Harbor Bank config, Maya's personal agent registered, Claude wired, self-check
 ./demo up         # MCP server (:8000, reloads on save), bank screen (:8001), and VS Code with server/server.py
-./demo passkey    # Maya registers her passkey in your browser: sign in as maya / Maya@1234, then Touch ID
+./demo passkey    # Maya registers her passkey in your browser: sign in as maya / Maya@1234, then Touch ID (rerun: no-op)
 ./demo check      # every line must be ✅
 ```
 
@@ -142,7 +142,7 @@ checked with ThunderID on each call. `./demo restore` brings the agent back.
 
 ## If something fails on stage
 
-Each live slide carries its recording: click it to play and keep talking.
+Each live demo has a recording slide right after it: if a live beat fails, play that recording and keep talking (press → to skip it when the live beat worked).
 
 | Symptom | Fix |
 |---|---|
@@ -151,6 +151,6 @@ Each live slide carries its recording: click it to play and keep talking.
 | Consent screen has no ticks | Personal agents start with every tool unticked; tick what the beat says |
 | Approval prompt gone from Claude Code | It times out if left; ask the transfer again |
 | Approval page says passkeys aren't supported, or shows a certificate warning | This Mac doesn't trust ThunderID's certificate: run the `security add-trusted-cert` command from One-time setup, restart the browser |
-| Touch ID finds no passkey for `localhost` | Run `./demo passkey` (needed after every `prepare`) |
+| Touch ID finds no passkey for `localhost` | Run `./demo passkey` (needed after every `prepare`). If it says Maya already has one (ThunderID still lists an old one), run `./demo passkey again` |
 | Approval refused with "not confirmed with a passkey", "not confirmed just now", "didn't match this request" or "couldn't verify Maya's sign-in" | The server's own checks on the approval's ID token; `thunderid/server.log` has an `approval refused:` line with the `acr` and `auth_time` it saw. For the passkey one, check the harbor-bank app still has `acrValues: [phr]` |
 | Escape twice opened "Rewind" | Escape once to leave it |

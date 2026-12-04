@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fresh ThunderID: unzip the release, move it to the demo ports, run the quickstart setup.
-# Wipes any previous demo ThunderID (users, apps, tokens). Safe to rerun.
+# Wipes any previous demo ThunderID (users, apps, tokens). Safe to rerun. --download-only just fetches the zip.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
@@ -11,6 +11,7 @@ if [ ! -f "$ZIP" ]; then
     "https://github.com/thunder-id/thunderid/releases/download/v$TID_VERSION/thunderid-$TID_VERSION-$TID_PLATFORM.zip"
   mv "$ZIP.part" "$ZIP"
 fi
+[ "${1:-}" = "--download-only" ] && { echo "✅ ThunderID $TID_VERSION downloaded"; exit 0; }
 
 "$DEMO_ROOT/scripts/stop-thunderid.sh" >/dev/null 2>&1 || true
 rm -rf "$TID_HOME"

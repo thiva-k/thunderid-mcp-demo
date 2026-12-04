@@ -719,11 +719,14 @@ def restore():
     say("Ready for a run-through.")
 
 
-def passkey():
+def passkey(again: bool = False):
     """Maya registers the passkey she approves transfers with, in the presenter's browser (Touch ID)."""
+    before = set(presenter_passkeys())
+    if before and not again:
+        say("✅ Maya already has a passkey in your browser (./demo passkey again adds another)")
+        return
     if not cert_trusted():
         say(f"⚠️  Your browser will refuse passkeys until this Mac trusts ThunderID's certificate:\n   {TRUST_FIX}")
-    before = set(presenter_passkeys())
     url = passkey_setup_url(pkce()[1], secrets.token_urlsafe(8))
     say("🔑 Harbor Bank's passkey setup is opening in your browser: sign in as maya / Maya@1234, then use Touch ID.")
     subprocess.run(["open", url], check=False)
@@ -737,6 +740,11 @@ def passkey():
 
 def suspend():
     agent = read_agent_env()
+    if not agent:
+        fail("Suspend", "no thunderid/maya-agent.env", "Run ./demo prepare first")
+    if not agent_active(agent):
+        say("✅ Maya's agent is already suspended (./demo restore brings it back)")
+        return
     agent_action(agent, "Suspend")
     for _ in range(15):
         if not agent_active(agent):
@@ -774,7 +782,7 @@ if __name__ == "__main__":
         mark_audit_start()
         sys.exit(0 if ok else 1)
     elif cmd == "passkey":
-        passkey()
+        passkey(again=sys.argv[2:3] == ["again"])
     elif cmd == "audit":
         audit()
     else:
