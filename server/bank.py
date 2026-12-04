@@ -1,7 +1,7 @@
-"""Harbor Bank's data and the decision log every act of the demo server shares.
+"""Harbor Bank's data and the decision log the demo server shares.
 
-Kept out of the act files on purpose: what the audience reads in server.py is only the MCP and
-security code. This module holds the in-memory bank and prints one coloured line per tool call.
+Kept out of server.py on purpose: what the audience reads there is only the MCP and security code.
+This module holds the in-memory bank and prints one coloured line per tool call.
 """
 
 import json
@@ -12,17 +12,18 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from dotenv import load_dotenv
+from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import Middleware
 
 HERE = Path(__file__).resolve().parent
 SCREEN = HERE.parent / "screen"  # read by the bank screen
 ENV_FILE = HERE / ".env"
-STATE = HERE / ".bank-state.json"  # balances survive the reload each act triggers; ./demo reset clears it
+STATE = HERE / ".bank-state.json"  # balances survive server reloads; ./demo restore resets them
 
 
 def settings() -> os._Environ:
-    """server/.env, read again on every use: the values pasted from the ThunderID console apply without a restart."""
+    """server/.env, read again on every use (./demo prepare and ./demo restore write it)."""
     load_dotenv(ENV_FILE, override=True)
     return os.environ
 
@@ -76,6 +77,10 @@ def describe(account_no: str) -> str:
 
 def move(from_account: str, to_account: str, amount: float) -> str:
     src, dst = ACCOUNTS[from_account], ACCOUNTS[to_account]
+    if amount <= 0:
+        raise ToolError("The amount must be more than zero.")
+    if amount > src["balance"]:
+        raise ToolError(f"Account {from_account} doesn't have ${amount:,.2f}.")
     src["balance"] -= amount
     dst["balance"] += amount
     src["history"].insert(0, f"-${amount:,.2f} To {to_account} ({dst['holder']})")
@@ -85,8 +90,8 @@ def move(from_account: str, to_account: str, amount: float) -> str:
             f"New balance of {from_account}: ${src['balance']:,.2f}")
 
 
-GREEN, RED, YELLOW, DIM, BOLD, RESET = "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[1m", "\033[0m"
-COLORS = {"ALLOW": GREEN, "DENY": RED, "BLOCK": RED, "WAIT": YELLOW}
+GREEN, RED, YELLOW, DIM, RESET = "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[0m"
+COLORS = {"ALLOW": GREEN, "DENY": RED, "WAIT": YELLOW}
 
 
 def save_accounts() -> None:
@@ -145,7 +150,7 @@ def checks_passed(name: str, args: dict, extra: list[str]) -> str:
     marks = ["token for this server"]
     if name in token.scopes:
         marks.append(f"scope {name}")
-    account = args.get("account_no") or args.get("from_account")
+    account = args.get("from_account") if name == "transfer" else args.get("account_no")
     owner = ACCOUNTS.get(account, {}).get("customer")
     if account and owner and owner_of(account) == (token.claims or {}).get("sub"):
         marks.append(f"{CUSTOMERS[owner]['name'].split()[0]}'s account")

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Backstage helper for "Building Secure MCP Servers with FastMCP". On stage you only use Claude Code,
-# a terminal for curl, the browser, and the ThunderID console for the last beat.
+# Backstage helper for "Building Secure MCP Servers with FastMCP". On stage you use Claude Code, VS Code,
+# a terminal for curl, the browser, and the ThunderID consoles for the peeks.
 #
 #   ./demo setup      one-time: Python envs, ThunderID m2 download
 #   ./demo prepare    the talk's starting point in one go: fresh ThunderID, Harbor Bank's config, Maya's personal
@@ -27,11 +27,21 @@ need_tools() {
   [ -x "$PY" ] || { echo "❌ $PY not found: ./demo setup"; exit 1; }
   command -v claude > /dev/null || { echo "❌ Claude Code (claude) not found"; exit 1; }
 }
+new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; }
+# venv DIR IMPORTS PACKAGES...: a Python 3.11+ virtualenv in DIR that can import IMPORTS, installing PACKAGES if not
+venv() {
+  local dir="$1" imports="$2"; shift 2
+  new_enough "$dir/bin/python" || { rm -rf "$dir"; "$PY3" -m venv "$dir"; }
+  "$dir/bin/python" -c "import $imports" 2> /dev/null || "$dir/bin/pip" install -q "$@"
+}
 
 case "${1:-help}" in
   setup)
-    [ -d .venv ] || { python3 -m venv .venv && .venv/bin/pip install -q 'fastmcp==3.4.11'; }
-    [ -d verify/.venv ] || { python3 -m venv verify/.venv && verify/.venv/bin/pip install -q playwright httpx 'fastmcp==3.4.11'; }
+    PY3="${PYTHON:-python3}"
+    new_enough "$PY3" || { echo "❌ Python 3.11 or newer is needed; $PY3 is $("$PY3" -V 2>&1)." \
+      "macOS's built-in python3 is too old: brew install python (or set PYTHON=/path/to/python3.11+)"; exit 1; }
+    venv .venv fastmcp 'fastmcp==3.4.11'
+    venv verify/.venv "playwright, httpx, fastmcp" playwright httpx 'fastmcp==3.4.11'
     verify/.venv/bin/playwright install chromium > /dev/null
     ./scripts/setup-thunderid.sh
     echo "${B}✅ Set up.${X} Next: ./demo prepare"
@@ -50,6 +60,7 @@ case "${1:-help}" in
       > thunderid/server.log 2>&1 < /dev/null & }
     listening "$SCREEN_PORT" || bg screen python3 -m http.server "$SCREEN_PORT" --bind 127.0.0.1 -d screen
     for _ in $(seq 1 20); do listening "$MCP_PORT" && break; sleep 0.5; done
+    listening "$MCP_PORT" || { echo "❌ The MCP server did not start: see thunderid/server.log"; tail -15 thunderid/server.log; exit 1; }
     if command -v code > /dev/null; then code "$DEMO_ROOT" "$DEMO_ROOT/server/server.py"; else open -a "Visual Studio Code" "$DEMO_ROOT" 2>/dev/null || true; fi
     echo "${B}✅ MCP server on $MCP_URL, bank screen on http://localhost:$SCREEN_PORT${X} (server log: thunderid/server.log)"
     ;;

@@ -164,8 +164,9 @@ const R = {
   },
   shell(seg) {
     $("content").innerHTML = panelHtml(`<div class="shell" id="shellbody"></div>`);
-    const longest = Math.max(seg.cmd.length + 2, ...(seg.out || "").split("\n").map(l => l.length));
-    const fs = Math.min(28, Math.floor(1680 / (longest * 0.6)));   // never wrap a line of output
+    // a long printout (an audit trail) is shrunk just enough that no line wraps; everything else stays at 28 px
+    const longest = Math.max(1, ...(seg.out || "").split("\n").map(l => l.length));
+    const fs = seg.lineStep ? Math.max(22, Math.min(28, Math.floor(1680 / (longest * 0.6)))) : 28;
     $("shellbody").style.fontSize = fs + "px";
     $("shellbody").style.lineHeight = Math.round(fs * (seg.lineStep ? 1.45 : 1.32)) + "px";   // a long printout gets air between lines
     const re = seg.hl ? new RegExp(seg.hl, "i") : null;
@@ -300,7 +301,8 @@ function setText(row, from, to, repl) {   // replace characters [from, to) of a 
     seen += len;
   }
 }
-const PRIVATE = [/ · [^·]*(Defense|Access|Team)[^\n]*$/i, /[\w.+-]+@[\w-]+\.[\w.]+/, /\bthiva\w*/i];
+// the account's organisation and plan, e-mail addresses, and slash-menu rows (they list the user's own commands)
+const PRIVATE = [/ · [^·]*(Defense|Access|Team)[^\n]*$/i, /[\w.+-]+@[\w-]+\.[\w.]+/, /^\s*(❯\s*)?\/[\w:.-]+\s{2,}\S.*$/];
 function decorate(t, re, seg) {
   const b = term.buffer.active, rows = [...document.querySelectorAll("#term .xterm-rows > div")];
   const dims = term._core && term._core._renderService && term._core._renderService.dimensions;
@@ -317,7 +319,7 @@ function decorate(t, re, seg) {
     row.style.display = ""; row.style.opacity = "";
     // SDK-internal warnings are not part of the story: collapse their rows
     if (/^\[mcp-sdk\]/.test(logical(y).txt)) { row.style.display = "none"; return; }
-    // the account's organisation and plan, e-mail addresses, local user names, home paths
+    // private text (PRIVATE) and home paths
     for (const p of PRIVATE) { const m = text.match(p); if (m) setText(row, m.index, m.index + m[0].length, " ".repeat(m[0].length)); }
     const home = text.match(/\/Users\/[^/\s]+\//); if (home) setText(row, home.index, home.index + home[0].length, "~/");
     // long OAuth URLs: dimmed, so the eye goes to the scope

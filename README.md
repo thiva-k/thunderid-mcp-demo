@@ -30,7 +30,7 @@ recording/tools/     renders the backup recordings used on the slides
 ## Prerequisites
 
 - macOS (Apple silicon or Intel). `./demo setup` downloads the matching ThunderID 2.0.0-m2 build.
-- Python 3.10 or newer, `curl`, `jq`, `openssl`.
+- Python 3.11 or newer (macOS's built-in `python3` is too old: `brew install python`), `curl`, `jq`, `openssl`.
 - A Mac with Touch ID and a browser that supports passkeys (Chrome or Safari). Step 3's approval uses Maya's
   passkey, in the browser Claude Code opens links in (your default browser).
 - [Claude Code](https://code.claude.com/docs) (`claude` on your PATH), signed in.
@@ -48,7 +48,7 @@ cd thunderid-mcp-demo
 ./demo setup                 # Python envs, Playwright's Chromium, ThunderID 2.0.0-m2 download
 ./demo prepare               # creates ThunderID's local TLS certificate (kept across later prepares)
 security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db thunderid/thunderid.cert
-cd maya && claude            # accept the folder trust prompt once, then /exit
+(cd maya && claude)          # accept the folder trust prompt once, then /exit
 ```
 
 The `security` command makes this Mac trust ThunderID's self-signed certificate (it asks for your password; restart
@@ -76,19 +76,21 @@ is fresh.
 browser profile) for `localhost`; old ones from earlier prepares can be deleted there.
 
 Windows: slides on the projector. One alt-tab away: VS Code (`server/server.py`, large font), a terminal in
-`maya/` for Claude Code, a terminal for curl, the browser, and the Data Plane console
-(`https://localhost:8190/console`, `admin` / `admin`).
+`maya/` for Claude Code, a terminal for curl, the browser, and both ThunderID consoles: the Data Plane console
+(`https://localhost:8190/console`, `admin` / `admin`) and the Control Plane console (`https://localhost:8195/console`,
+`admin` / `admin`).
 
 ## Change the server live
 
 The server runs with `uvicorn --reload`, so every save reloads it in about two seconds.
 
-1. Edit `server/server.py` in VS Code and save. For step 3: on the marker line type `confirm`, press Tab
-   (the repo's VS Code snippet inserts the confirmation block), then save.
+1. Edit `server/server.py` in VS Code and save. For step 3: select the marker line (Home, then Shift+End), type
+   `confirm`, press Tab (the repo's VS Code snippet inserts the confirmation block), then save.
 2. Watch the reload: `tail -f thunderid/server.log` shows "Application startup complete".
 3. In Claude Code: `/exit`, then `claude --continue` (the conversation stays on screen). Claude Code reconnects
    to the reloaded server by itself for ordinary calls, but it shows the bank's confirmation prompt only in a
-   session that did not just sign in or reconnect, so restart it after step 2's step-up and after this edit.
+   session that did not just sign in or reconnect. This one restart, after the step 3 edit, also covers step 2's
+   re-sign-in.
 4. Ask again.
 
 Rescue: `./demo step 3` puts the finished file in place; `./demo step 2` goes back.
@@ -105,7 +107,7 @@ Rescue: `./demo step 3` puts the finished file in place; `./demo step 2` goes ba
 | 2 | Claude: *Transfer $60 from my account 4821 to Jake's account 2231.* | 403, "Re-authenticate now?" › **Re-authenticate in browser** › sign in › tick **transfer** › Allow. The $60 goes through |
 | 2 | Peek: Control Plane console › Resource servers › Harbor Bank MCP | one permission per tool |
 | 2 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* (the typo) | it goes through too; the bank screen shows every check passed. A scope says the agent may transfer, not which transfer |
-| 3 | VS Code: on `# ⬇ step 3 goes here` type `confirm`, Tab, Cmd+S. In Claude: `/exit`, then `claude --continue` | server reloads; Claude reconnects with the conversation on screen |
+| 3 | VS Code: select the `# ⬇ step 3 goes here` line (Home, Shift+End), type `confirm`, Tab, Cmd+S. In Claude: `/exit`, then `claude --continue` | server reloads; Claude reconnects with the conversation on screen |
 | 3 | Claude: *Transfer $60 from my account 4821 to Jake's account 2231.* › **Accept** (within a minute) | ThunderID's page "Confirm it's you" › **Use passkey** › Touch ID › "Transfer 60 USD from account 4821 to account 2231" › **Allow** › "Approved. The transfer is going through."; Claude: sent $60. Bank screen: `✓ confirmed with passkey` |
 | 3 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* › **Accept** | **Use passkey** › Touch ID › **Deny** › "Not approved. No money was moved." |
 | 3 | Peek: Control Plane console › Intents › Transfer | $2,000 limit, Maya can only lower |
@@ -116,10 +118,11 @@ spec's scope-minimization guidance recommends. Maya asked for her balance, so th
 asks it to pay Jake, it asks for `transfer` at that moment (step-up), like an app asking for the camera the first
 time you use it.
 
-Optional: lower an amount on the approval page, or ask for $5,000 (ThunderID refuses it).
+Optional: lower an amount on the approval page, or ask for $5,000: ThunderID refuses it before Maya is asked, and
+Claude says so ("ThunderID refused this transfer before asking Maya (invalid_authorization_details)").
 
 Why a passkey for approvals only: signing the agent in (steps 1 and 2) uses Maya's password; moving money needs a
-phishing-resistant sign-in on her own device, which an agent can never hold. Harbor's server asks for it in the
+phishing-resistant sign-in on her own device, which her agent cannot use. Harbor's server asks for it in the
 approval request (`acr_values=phr`, `max_age=0`) and checks the approval's ID token itself (`acr` = `phr`,
 `auth_time` after the request), because ThunderID falls back to the app's own sign-in options when a request's
 `acr_values` cannot be met.
@@ -139,15 +142,15 @@ checked with ThunderID on each call. `./demo restore` brings the agent back.
 
 ## If something fails on stage
 
-Each live beat has its recording on the next slide: click forward and keep talking.
+Each live slide carries its recording: click it to play and keep talking.
 
 | Symptom | Fix |
 |---|---|
-| `./demo check` shows ❌ | Follow the fix it prints; when in doubt `./demo prepare && ./demo up` (about a minute) |
+| `./demo check` shows ❌ | Follow the fix it prints; when in doubt `./demo prepare && ./demo up && ./demo passkey` (about two minutes) |
 | Claude says harbor needs sign-in at the first beat | Expected: that is the first beat. `/mcp` › harbor › Authenticate |
 | Consent screen has no ticks | Personal agents start with every tool unticked; tick what the beat says |
 | Approval prompt gone from Claude Code | It times out if left; ask the transfer again |
 | Approval page says passkeys aren't supported, or shows a certificate warning | This Mac doesn't trust ThunderID's certificate: run the `security add-trusted-cert` command from One-time setup, restart the browser |
 | Touch ID finds no passkey for `localhost` | Run `./demo passkey` (needed after every `prepare`) |
-| Approval refused with "not confirmed with a passkey" | The server's own check: the approval's ID token did not say `acr` = `phr`. Check the harbor-bank app still has `acrValues: [phr]` |
+| Approval refused with "not confirmed with a passkey", "not confirmed just now", "didn't match this request" or "couldn't verify Maya's sign-in" | The server's own checks on the approval's ID token; `thunderid/server.log` has an `approval refused:` line with the `acr` and `auth_time` it saw. For the passkey one, check the harbor-bank app still has `acrValues: [phr]` |
 | Escape twice opened "Rewind" | Escape once to leave it |

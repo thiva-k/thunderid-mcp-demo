@@ -22,7 +22,6 @@ import httpx
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import RemoteAuthProvider
 from fastmcp.server.auth.providers.jwt import JWTVerifier
-from mcp.types import ElicitRequestURLParams
 from starlette.middleware import Middleware
 from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
@@ -130,8 +129,9 @@ def approval_routes(mcp) -> None:
         try:  # show what the server decided, after it checked the approval
             approved = await asyncio.wait_for(asyncio.shield(pending["decided"]), 15)
         except TimeoutError:
-            approved = None
-        text = "Approved. The transfer is going through." if approved else "Not approved. No money was moved."
+            text = "Still checking. See your agent for the result."
+        else:
+            text = "Approved. The transfer is going through." if approved else "Not approved. No money was moved."
         return HTMLResponse(f"<body style='font-family:system-ui;padding:48px'><h2>{text}</h2>"
                             "<p>You can close this tab and go back to your agent.</p></body>")
 
@@ -157,9 +157,9 @@ async def approve_in_browser(ctx, detail: dict, sign_in: str = "phr") -> dict | 
             "code_challenge": challenge, "code_challenge_method": "S256", "resource": MCP_URL,
             "login_hint": bank.username_of(sub) or "", "authorization_details": json.dumps([detail]),
             "acr_values": sign_in, "max_age": "0", "nonce": nonce})).json()   # signed in this way, just now
-    if "request_uri" not in par:
-        bank.record("DENY", bank.call_text("transfer", detail), why=f"ThunderID refused it: {par.get('error')}")
-        return None
+    if "request_uri" not in par:   # e.g. over the intent's $2,000 limit: Maya is never asked
+        raise ToolError(f"ThunderID refused this transfer before asking Maya ({par.get('error')}), "
+                        "so no money was moved.")
     loop = asyncio.get_running_loop()
     pending = _pending[state] = {"returned": loop.create_future(), "decided": loop.create_future()}
     url = f"{THUNDERID}/oauth2/authorize?client_id={HARBOR_CLIENT_ID}&request_uri={par['request_uri']}"
@@ -212,10 +212,20 @@ async def _redeem(params: dict, verifier: str, detail: dict, sub: str, sign_in: 
     # server checks how Maya signed in itself: the ID token's acr, and auth_time no older than this request.
     signed_in = await _id_token_verifier.verify_token(token.get("id_token", ""))
     claims = signed_in.claims if signed_in else {}
-    if (claims.get("nonce") != nonce or claims.get("sub") != sub or claims.get("acr") != sign_in
-            or int(claims.get("auth_time") or 0) < asked_at - 5):
-        raise ToolError(f"The approval was not confirmed with {SIGN_IN_NAMES.get(sign_in, sign_in)}, "
-                        "so no money was moved.")
+    if signed_in is None:
+        refused = "The bank couldn't verify Maya's sign-in"
+    elif claims.get("nonce") != nonce or claims.get("sub") != sub:
+        refused = "The approval didn't match this request"
+    elif claims.get("acr") != sign_in:
+        refused = f"The approval was not confirmed with {SIGN_IN_NAMES.get(sign_in, sign_in)}"
+    elif int(claims.get("auth_time") or 0) < asked_at - 5:
+        refused = "The approval was not confirmed just now"
+    else:
+        refused = None
+    if refused:
+        print(f"approval refused: {refused} (acr={claims.get('acr')!r}, auth_time={claims.get('auth_time')}, "
+              f"asked_at={asked_at})", flush=True)
+        raise ToolError(f"{refused}, so no money was moved.")
     return next((d for d in approval.claims.get("authorization_details") or []
                  if d.get("type") == detail["type"] and d.get("from_account") == detail["from_account"]
                  and d.get("to_account") == detail["to_account"] and 0 < d.get("amount", 0) <= detail["amount"]), None)

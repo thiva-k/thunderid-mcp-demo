@@ -69,7 +69,7 @@ http_middleware = [security.require_scopes(TOOL_SCOPES)]
 class OnlyYourOwnAccounts(Middleware):
     async def on_call_tool(self, context, call_next):
         args = context.message.arguments
-        account = args.get("account_no") or args.get("from_account")
+        account = args.get("from_account") if context.message.name == "transfer" else args.get("account_no")
         if bank.owner_of(account) != get_access_token().claims["sub"]:
             raise ToolError(f"Account {account} is not yours.")
         return await call_next(context)

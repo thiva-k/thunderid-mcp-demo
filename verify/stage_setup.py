@@ -5,7 +5,7 @@
   stage_setup.py restore   before a rehearsal or the talk: balances back, Maya's agent active again, and a fresh
                            harbor entry in Claude Code, so the first sign-in on stage shows the consent screen
   stage_setup.py check     the self-checks only
-  stage_setup.py suspend   suspend Maya's agent (rehearsing the last beat without the console)
+  stage_setup.py suspend   suspend Maya's agent, to try suspension yourself (./demo restore brings it back)
   stage_setup.py passkey   Maya registers her own passkey in your browser (./demo passkey), then this confirms it
   stage_setup.py audit     this run's audit trail: ThunderID's events and Harbor Bank's decisions, one timeline
 
@@ -18,7 +18,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
@@ -216,7 +215,7 @@ def register_agent() -> dict:
     if stored.get("CLIENT_ID") and client_known((stored["CLIENT_ID"], stored["CLIENT_SECRET"])):
         say(f"✅ Maya's personal agent already registered ({stored['CLIENT_ID']})")
         return stored
-    names = [AGENT_NAME] + [f"{AGENT_NAME} {n}" for n in range(2, 6)]  # a rerun without reset meets the old name
+    names = [AGENT_NAME] + [f"{AGENT_NAME} {n}" for n in range(2, 6)]  # a rerun without a fresh ThunderID meets the old name
     agent, err = None, None
     for name in names:
         for _ in range(3):
@@ -232,6 +231,7 @@ def register_agent() -> dict:
         fail("Register Maya's personal agent", f"{type(err).__name__}: {str(err).splitlines()[0][:200]}",
              f"Try it by hand: {DP}/gate/signup?applicationId={BANKING_APP_ID} › Register a personal assistant")
     AGENT_ENV.write_text("".join(f"{k}={v}\n" for k, v in agent.items()))
+    AGENT_ENV.chmod(0o600)
     say(f"✅ Maya registered her personal agent \"{agent['AGENT_NAME'].replace('_', ' ')}\" ({agent['CLIENT_ID']})")
     return agent
 
@@ -245,6 +245,7 @@ def write_server_env():
     for k, v in values.items():
         env = re.sub(rf"^{k}=.*$", f"{k}={v}", env, flags=re.M)
     (ROOT / "server" / ".env").write_text(env)
+    (ROOT / "server" / ".env").chmod(0o600)
     say("✅ server/.env written")
 
 
@@ -699,8 +700,6 @@ def restore():
         fail("Restore", "no thunderid/maya-agent.env", "Run ./demo prepare first")
     for f in (ROOT / "server" / ".bank-state.json", ROOT / "screen" / "accounts.json", ROOT / "screen" / "events.jsonl"):
         f.unlink(missing_ok=True)
-    (ROOT / "server" / "server.py").touch()  # a running server reloads and starts from the opening balances
-    say("✅ Balances back to the start")
     if agent_active(agent):
         say("✅ Maya's agent is active")
     else:
@@ -713,6 +712,8 @@ def restore():
             fail("Unsuspend Maya's agent", "still refused after unsuspending", f"Check {DP}/console › Agents › Personal agents")
         say("✅ Maya's agent unsuspended")
     write_server_env()
+    (ROOT / "server" / "server.py").touch()  # after .env: a running server reloads and starts from the opening balances
+    say("✅ Balances back to the start")
     point_claude(agent)
     mark_audit_start()
     say("Ready for a run-through.")

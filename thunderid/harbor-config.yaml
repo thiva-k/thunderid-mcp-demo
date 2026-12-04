@@ -1,11 +1,11 @@
 # Harbor Bank's side of ThunderID for the personal-agent demo. Imported by `./demo prepare` (Control Plane /import).
-# Exported from a working console setup, with fixed IDs and client credentials so server/.env is known in advance.
+# Exported from a working console setup, with fixed IDs. Client secrets are import variables that ./demo prepare generates.
 #
 #   Harbor Bank MCP          the MCP resource server; one tool permission per tool
 #   Transfer                 the intent (RAR type): one transfer, at most $2,000, Maya may only lower the amount
 #   Harbor Customer          Maya's role: what she may do at the bank
 #   Harbor Bank              the MCP server's own client; asks Maya to approve each transfer (browser, authorization code)
-#   Transfer Approval        that client's sign-in: password, then the consent screen showing the exact transfer
+#   Transfer Approval        that client's sign-in: Maya's passkey (acr phr), then the consent screen showing the exact transfer
 #   Harbor Online Banking    the bank's app; its sign-up page is where Maya registers her personal agent
 #
 # Maya's personal agent is not in here: she registers it herself (prepare does it through the sign-up page).
@@ -437,7 +437,7 @@ projectId: 01900000-0000-7000-8000-000000000002
 resource_type: flow
 id: 019e7d00-0000-7000-8000-000000000041
 handle: transfer-approval-browser
-name: Transfer Approval (browser)
+name: Transfer Approval (passkey)
 flowType: AUTHENTICATION
 nodes:
   - id: start

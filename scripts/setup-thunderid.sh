@@ -79,20 +79,30 @@ oauth:
 YAML
 done
 
-# Keep one TLS certificate across setups: the presenter's browser trusts it once (passkeys need a page
-# without certificate errors), and setup.sh only generates the files that are missing.
+# One TLS certificate for all three planes, kept across setups so the presenter's Mac trusts it once (passkeys
+# need a page without certificate errors). It is made here rather than by setup.sh because macOS only accepts a
+# certificate for TLS when it names that use (extendedKeyUsage serverAuth). setup.sh reuses files that exist.
 TLS_KEEP="$DEMO_ROOT/thunderid/tls"
-if [ -f "$TLS_KEEP/server.cert" ] && [ -f "$TLS_KEEP/server.key" ] &&
-   openssl x509 -checkend 604800 -noout -in "$TLS_KEEP/server.cert" > /dev/null; then
-  mkdir -p "$TID_HOME/auth-dp/config/certs"
-  cp "$TLS_KEEP/server.cert" "$TLS_KEEP/server.key" "$TID_HOME/auth-dp/config/certs/"
+if ! { [ -f "$TLS_KEEP/server.cert" ] && [ -f "$TLS_KEEP/server.key" ] &&
+       openssl x509 -checkend 604800 -noout -in "$TLS_KEEP/server.cert" > /dev/null &&
+       openssl x509 -noout -text -in "$TLS_KEEP/server.cert" | grep -q "TLS Web Server Authentication"; }; then
+  echo "🔐 Creating the demo's TLS certificate (thunderid/tls)"
+  rm -rf "$TLS_KEEP" && mkdir -p "$TLS_KEEP" && chmod 700 "$TLS_KEEP"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TLS_KEEP/server.key" -out "$TLS_KEEP/server.cert" -days 825 \
+    -subj "/O=ThunderID/OU=ThunderID/CN=localhost" \
+    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign" \
+    -addext "extendedKeyUsage=serverAuth" 2> /dev/null
+  chmod 600 "$TLS_KEEP/server.key"
 fi
+mkdir -p "$TID_HOME/auth-dp/config/certs"
+cp "$TLS_KEEP/server.cert" "$TLS_KEEP/server.key" "$TID_HOME/auth-dp/config/certs/"
 
 echo "⚙️  Running the quickstart setup (takes ~30s)"
 (cd "$TID_HOME" && ./setup.sh > "$DEMO_ROOT/thunderid/setup.log" 2>&1) || {
   tail -30 "$DEMO_ROOT/thunderid/setup.log"; exit 1; }
-mkdir -p "$TLS_KEEP" && chmod 700 "$TLS_KEEP"
-cp "$TID_HOME/auth-dp/config/certs/server.cert" "$TID_HOME/auth-dp/config/certs/server.key" "$TLS_KEEP/"
-chmod 600 "$TLS_KEEP/server.key"
-cp "$TID_HOME/dp/config/certs/server.cert" "$TID_CERT"
+cmp -s "$TLS_KEEP/server.cert" "$TID_HOME/dp/config/certs/server.cert" || {
+  echo "❌ setup.sh replaced the demo's TLS certificate"; exit 1; }
+cp "$TLS_KEEP/server.cert" "$TID_CERT"
 echo "✅ ThunderID $TID_VERSION is set up. Start it with scripts/start-thunderid.sh"

@@ -4,7 +4,7 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
 LOG="$DEMO_ROOT/thunderid/thunderid.log"
-(cd "$TID_HOME" && exec nohup ./start.sh) > "$LOG" 2>&1 < /dev/null &
+(cd "$TID_HOME" && exec nohup ./start.sh) >> "$LOG" 2>&1 < /dev/null &   # appended: ./demo audit reads earlier events too
 
 for _ in $(seq 1 120); do
   if curl -sk -f -o /dev/null "$TID_DP/health/readiness" &&
