@@ -1,0 +1,76 @@
+<title>Harbor Bank MCP Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: one centred column; the recording first, chapters as a list you can jump from. Single dark look in ThunderID's navy. */
+  :root {
+    --bg: #05213F;
+    --bg-deep: #03162B;
+    --panel: #0A2C52;
+    --line: #1B4475;
+    --fg: #F3F7FC;
+    --muted: #A9B8CC;
+    --accent: #3688FF;
+    --cyan: #8BF9FA;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+    color-scheme: dark;
+  }
+  body { background: linear-gradient(170deg, var(--bg), var(--bg-deep) 70%); background-color: var(--bg); color: var(--fg);
+         font-family: var(--font-body); font-size: 16px; line-height: 1.5; min-height: 100%; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding-block: 40px 64px;
+          padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+          display: flex; flex-direction: column; gap: 24px; }
+  .eyebrow { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
+  h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; text-wrap: balance; }
+  .lede { margin: 0; color: var(--muted); max-width: 68ch; }
+  .player { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg-deep); }
+  video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; max-width: 100%; background: var(--bg-deep); }
+  h2 { margin: 8px 0 0; font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .chapters { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .chapters button { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: baseline;
+                     padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+                     font: inherit; cursor: pointer; }
+  .chapters button:hover { border-color: var(--accent); }
+  .chapters button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .chapters button[aria-current="true"] { border-color: var(--cyan); }
+  .time { font-family: var(--font-mono); font-size: 14px; color: var(--cyan); font-variant-numeric: tabular-nums; }
+  .name { font-weight: 600; }
+  .what { grid-column: 2; font-size: 14px; color: var(--muted); }
+  .facts { margin: 0; color: var(--muted); font-size: 14px; }
+  .facts code { font-family: var(--font-mono); font-size: 13px; color: var(--fg); }
+</style>
+
+<main class="wrap">
+  <p class="eyebrow">ThunderID · Agentic AI Community Day Colombo 2026</p>
+  <h1>Building secure MCP servers with FastMCP</h1>
+  <p class="lede">One run of the talk's demo, recorded for real. ThunderID secures Harbor Bank's MCP server in four acts, and everything on the ThunderID side is created in its console as you watch. Each act adds one short block of FastMCP code, and every command is typed in a plain terminal. Claude Code is only Maya's banking assistant. The sign-ins, consent screens and phone approvals are real. Waits are shortened; nothing else is cut.</p>
+
+  <div class="player">
+    <video id="video" controls preload="metadata" playsinline poster="poster.jpg">
+      <source src="harbor-bank-demo.mp4" type="video/mp4">
+    </video>
+  </div>
+
+  <h2>Chapters</h2>
+  <ul class="chapters" id="chapters">
+{{CHAPTERS}}
+  </ul>
+
+  <p class="facts">Recorded with ThunderID <code>2.0.0-m2</code>, FastMCP <code>3.4.11</code> and Claude Code <code>2.1.332</code>.</p>
+</main>
+
+<script>
+  const video = document.getElementById("video");
+  const buttons = [...document.querySelectorAll("#chapters button")];
+  buttons.forEach(b => b.addEventListener("click", () => {
+    video.currentTime = Number(b.dataset.t);
+    video.play().catch(() => {});
+  }));
+  video.addEventListener("timeupdate", () => {
+    let current = buttons[0];
+    for (const b of buttons) if (video.currentTime >= Number(b.dataset.t) - 0.2) current = b;
+    buttons.forEach(b => b.setAttribute("aria-current", String(b === current)));
+  });
+</script>

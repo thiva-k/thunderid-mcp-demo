@@ -1,0 +1,383 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+Symbols+2&family=Noto+Sans+Symbols:wght@400&family=Noto+Sans+Math&display=block">
+<style>
+  /* Choreo Labs look: navy canvas, blue accents, one orange dash, Sora for UI, JetBrains Mono for terminals. */
+  :root { --navy:#050A1C; --navy2:#0B1633; --edge:#1B2A55; --blue:#1F4FFF; --blue2:#3D8BFF; --orange:#FF4600;
+          --fg:#EEF2FF; --muted:#9AA3B8; --term:#0A132B;
+          --mono:"JetBrains Mono", "Noto Sans Symbols 2", "Noto Sans Symbols", "Noto Sans Math", monospace; }
+  * { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; box-sizing: border-box; }
+  html, body { margin:0; width:1920px; height:1080px; overflow:hidden; background:var(--navy); color:var(--fg);
+               font-family:Sora, system-ui, sans-serif; }
+  body::before { content:""; position:absolute; inset:0; pointer-events:none;
+                 background: radial-gradient(1200px 700px at 78% 18%, rgba(31,79,255,.10), transparent 60%),
+                             radial-gradient(900px 600px at 10% 100%, rgba(61,139,255,.06), transparent 60%); }
+  #top { position:absolute; left:0; top:0; width:1920px; height:84px; display:flex; align-items:center; gap:18px;
+         padding:0 48px; z-index:3; }
+  #dash { width:30px; height:4px; background:var(--orange); border-radius:2px; }
+  #chip { font-size:24px; font-weight:500; color:#DCE6FF; padding:8px 18px; border-radius:999px;
+          background:rgba(31,79,255,.16); border:1px solid rgba(61,139,255,.45); }
+  #chip b { font-weight:600; color:#fff; margin-right:8px; }
+  #where { margin-left:auto; font-size:22px; color:#B9C3DA; display:flex; align-items:center; gap:12px; }
+  #where::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--blue2); }
+  #where:empty { display:none; }
+  #content { position:absolute; left:0; top:84px; width:1920px; height:896px; display:flex; align-items:center;
+             justify-content:center; overflow:hidden; z-index:1; }
+  #caption { position:absolute; left:48px; bottom:30px; max-width:1720px; z-index:3; font-size:30px; font-weight:500;
+             color:#EEF2FF; padding:12px 24px; border-radius:14px; background:rgba(11,22,51,.88);
+             border:1px solid var(--edge); box-shadow:0 10px 30px rgba(0,0,0,.35); letter-spacing:-.005em; }
+  #caption:empty { display:none; }
+  .panel { position:relative; width:1728px; height:860px; background:var(--term); border:1px solid var(--edge);
+           border-radius:16px; overflow:hidden; box-shadow:0 24px 70px rgba(0,0,0,.45); }
+  .bar { height:46px; display:flex; align-items:center; gap:10px; padding:0 20px; background:#0F1B3D;
+         border-bottom:1px solid var(--edge); }
+  .dot { width:13px; height:13px; border-radius:50%; background:#2A3A66; }
+  .view { position:absolute; left:0; right:0; top:46px; bottom:0; overflow:hidden; }
+  .pan { position:absolute; left:0; top:0; width:100%; will-change:transform; }
+  #term .xterm { padding:14px 22px; }
+  #term .xterm-viewport { overflow:hidden !important; }
+  .shell { font-family:var(--mono); font-size:28px; line-height:37px; padding:14px 22px; white-space:pre-wrap;
+           word-break:break-all; color:#E6EDF7; }
+  .shell .line { display:block; }
+  .prompt { color:#52D07A; } .out { color:#C9D3EA; }
+  .code { font-family:var(--mono); font-size:26px; line-height:38px; padding:16px 0; white-space:pre; color:#DCE4F5; }
+  .ln { display:flex; position:relative; height:38px; } .ln .no { width:84px; text-align:right; padding-right:22px; color:#4A5785; flex:none; }
+  .ln .g { width:30px; color:#52D07A; flex:none; font-weight:700; }
+  .ln.add { background:rgba(82,208,122,.11); box-shadow:inset 4px 0 0 #52D07A; }
+  .ln.mark { background:rgba(61,139,255,.14); box-shadow:inset 4px 0 0 var(--blue2); } .ln.mark .c { color:#A9C8FF; }
+  .edge { position:absolute; top:46px; right:0; bottom:0; width:90px; pointer-events:none;
+          background:linear-gradient(90deg, rgba(10,19,43,0), var(--term)); }
+  .k { color:#FF8A73; } .s { color:#9CC8FF; } .c { color:#7D879E; } .f { color:#C7A6FF; }
+  .tab { margin-left:14px; padding:6px 16px; border-radius:8px 8px 0 0; background:var(--term); color:#C9D3EA;
+         font-family:var(--mono); font-size:20px; align-self:flex-end; }
+  .hint { position:absolute; padding:6px 14px; border-radius:999px; font-size:20px; font-weight:500; color:#DCE6FF;
+          background:rgba(31,79,255,.22); border:1px solid rgba(61,139,255,.6); white-space:nowrap; }
+  .hint kbd { font-family:var(--mono); color:#fff; }
+  .toast { position:absolute; right:28px; bottom:26px; display:flex; align-items:center; gap:12px; padding:12px 20px;
+           border-radius:12px; background:#10223F; border:1px solid rgba(82,208,122,.55); font-size:22px; color:#E6F6EC;
+           box-shadow:0 12px 30px rgba(0,0,0,.4); }
+  .toast i { width:24px; height:24px; border-radius:50%; background:#52D07A; display:inline-flex; align-items:center;
+             justify-content:center; color:#06210F; font-style:normal; font-weight:700; font-size:16px; }
+  .dim { position:absolute; background:rgba(10,19,43,.72); pointer-events:none; }
+  .hl-box { position:absolute; border:2px solid var(--blue2); background:rgba(61,139,255,.13); border-radius:8px;
+            pointer-events:none; box-shadow:0 0 0 6px rgba(61,139,255,.08); }
+  .frame { position:relative; border-radius:16px; overflow:hidden; border:1px solid var(--edge);
+           box-shadow:0 24px 70px rgba(0,0,0,.45); background:#0B1633; }
+  .frame img { position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform; }
+  #card { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; padding:0 150px; }
+  #card .ell { position:absolute; right:0; top:0; height:100%; opacity:.9; z-index:0; }
+  #card > :not(.ell) { position:relative; z-index:1; }
+  #card .dash { width:44px; height:5px; background:var(--orange); border-radius:3px; margin-bottom:26px; }
+  #card .no { font-size:24px; color:var(--orange); font-weight:600; letter-spacing:.16em; text-transform:uppercase; }
+  #card h1 { font-size:72px; line-height:1.1; margin:18px 0 22px; letter-spacing:-.02em; font-weight:600; max-width:1080px; }
+  #card p { font-size:34px; color:#A9B4CC; margin:0; max-width:1040px; line-height:1.35; }
+</style></head>
+<body>
+<div id="top"><span id="dash"></span><span id="chip"></span><span id="where"></span></div>
+<div id="content"></div>
+<div id="caption"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const clamp01 = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x;
+const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const easeOut = (x) => 1 - Math.pow(1 - clamp01(x), 3);
+const at = (list, t) => { let v = null; for (const [ti, x] of list || []) if (ti <= t) v = x; return v; };
+
+const KW = /\b(from|import|class|def|async|await|return|if|elif|else|not|raise|for|in|and|or|None|True|False|lambda|is|with|as|try|except)\b/g;
+function hlPy(line) {
+  const ci = line.indexOf("#"); let code = line, comment = "";
+  if (ci >= 0 && !/["'][^"']*#/.test(line.slice(0, ci + 1))) { code = line.slice(0, ci); comment = line.slice(ci); }
+  let h = esc(code).replace(/(f?"[^"]*"|'[^']*')/g, "\u0001$1\u0002");
+  h = h.split(/(\u0001[^\u0002]*\u0002)/).map(p => p.startsWith("\u0001") ? `<span class="s">${p.slice(1, -1)}</span>`
+        : p.replace(KW, '<span class="k">$1</span>').replace(/@\w+(\.\w+)*/g, m => `<span class="f">${m}</span>`)).join("");
+  return h + (comment ? `<span class="c">${esc(comment)}</span>` : "");
+}
+let CAST = null, term = null, termNode = null, castPos = 0, current = null, S = null, lastSnap = "";
+const MONO = getComputedStyle(document.documentElement).getPropertyValue("--mono");
+
+// ---------- chrome: chip, location, caption, whole-frame fades ----------
+function chrome(t) {
+  const card = S.type === "card";
+  $("top").style.display = card ? "none" : "";
+  $("caption").style.display = card ? "none" : "";
+  $("chip").innerHTML = S.chip ? `<b>${esc(S.chip[0])}</b>${esc(S.chip[1])}` : "";
+  $("chip").style.display = S.chip ? "" : "none";
+  $("where").textContent = at(S.locs, t) || "";
+  // captions: the old one fades out to nothing (0.15 s), then the new one fades in (0.2 s); never text over text
+  const caps = S.caps || [];
+  let text = "", op = 1;
+  for (let k = 0; k < caps.length; k++) {
+    const [tc, c] = caps[k];
+    if (tc > t) break;
+    const prev = k ? caps[k - 1][1] : null;
+    text = c;
+    const sinceIn = t - tc;
+    if (k === 0 ? S.capIn : prev !== c) {
+      if (k > 0 && prev && sinceIn < 0.15) { text = prev; op = 1 - sinceIn / 0.15; }
+      else op = clamp01((sinceIn - (k > 0 && prev ? 0.15 : 0)) / 0.2);
+    } else op = 1;
+  }
+  if (S.capOut && t > S.dur - 0.15) op = Math.min(op, clamp01((S.dur - t) / 0.15));
+  $("caption").textContent = text || "";
+  $("caption").style.opacity = op.toFixed(3);
+  // whole frame fades to and from the navy background (next to title cards)
+  let f = 1;
+  if (S.fadeIn) f = Math.min(f, clamp01(t / S.fadeIn));
+  if (S.fadeOut) f = Math.min(f, clamp01((S.dur - t) / S.fadeOut));
+  for (const id of ["top", "content", "caption"]) $(id).style.opacity = id === "caption" ? (op * f).toFixed(3) : f.toFixed(3);
+}
+
+// ---------- terminal panel shared by shell and Claude Code shots ----------
+function panelHtml(inner) {
+  return `<div class="panel"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+    <div class="view" id="view"><div class="pan" id="pan">${inner}</div></div></div>`;
+}
+function box(parent, cls) { const b = document.createElement("div"); b.className = cls; parent.appendChild(b); return b; }
+
+function newTerminal(cols, rows) {
+  $("content").innerHTML = panelHtml(`<div id="term"></div>`);
+  term = new Terminal({ cols, rows, fontFamily: MONO, fontSize: 28, lineHeight: 1.0, scrollback: 2000,
+                        theme: { background: "#0A132B", foreground: "#E6EDF7" }, allowProposedApi: true });
+  term.open($("term"));
+  termNode = $("content").firstElementChild;
+  term.pan = { y: 0, init: false };
+}
+
+const R = {
+  card(seg) {
+    $("content").style.top = "0"; $("content").style.height = "1080px";
+    $("content").innerHTML = `<div id="card"><img class="ell" src="../../slides/template/ellipses-cover.png">
+      <div class="dash" id="cd"></div><div class="no" id="cn">${esc(seg.label || "")}</div>
+      <h1 id="ct">${esc(seg.title || "")}</h1><p id="cs">${esc(seg.sub || "")}</p></div>`;
+    const parts = ["cd", "cn", "ct", "cs"];
+    return { frame(t) {
+      const out = clamp01((seg.dur - t) / 0.15);   // fade to background at the end, no dissolve into the next shot
+      parts.forEach((id, k) => { const e = easeOut((t - 0.05 - k * 0.07) / 0.45), el = $(id);
+        el.style.opacity = (e * out).toFixed(3); el.style.transform = `translateY(${(1 - e) * 22}px)`; });
+      $("card").querySelector(".ell").style.opacity = (0.9 * Math.min(clamp01(t / 0.2), out)).toFixed(3);
+    } };
+  },
+  shell(seg) {
+    $("content").innerHTML = panelHtml(`<div class="shell" id="shellbody"></div>`);
+    const re = seg.hl ? new RegExp(seg.hl, "i") : null;
+    const lines = (seg.out || "").split("\n");
+    let hl = null;
+    return { frame(t) {
+      const n = Math.max(0, Math.min(seg.cmd.length, Math.ceil((t - 0.25) / seg.typeDur * seg.cmd.length)));
+      let body = `<span class="line"><span class="prompt">$ </span>${esc(seg.cmd.slice(0, n))}</span>`;
+      if (t >= seg.outAt && seg.out) body += lines.map(l => `<span class="line out">${esc(l) || " "}</span>`).join("");
+      if ($("shellbody").innerHTML !== body) $("shellbody").innerHTML = body;
+      const row = re ? [...$("shellbody").querySelectorAll(".line")].find(r => re.test(r.textContent)) : null;
+      if (row && seg.hlAt != null && t >= seg.hlAt) {
+        hl = hl || box($("pan"), "hl-box");
+        hl.style.left = "12px"; hl.style.width = ($("pan").offsetWidth - 24) + "px";
+        hl.style.top = (row.offsetTop - 2) + "px"; hl.style.height = (row.offsetHeight + 4) + "px";
+        hl.style.opacity = ease((t - seg.hlAt) / 0.5).toFixed(3);
+      }
+    } };
+  },
+  claude(seg) {
+    if (seg.fresh || !term) { newTerminal(seg.cols, seg.rows); castPos = seg.freshAt ?? seg.i0;
+      if (seg.prompt) term.write(`\x1b[32m$\x1b[0m ${seg.prompt}\r\n`); }
+    else if (!$("term")) { $("content").innerHTML = ""; $("content").appendChild(termNode); term.refresh(0, term.rows - 1); }
+    while (castPos < seg.i0) term.write(CAST[castPos++][2]);   // catch up on anything played off screen
+    if (seg.beatStart) term.beat = { prompts: promptRows().length };
+    const re = seg.hl ? new RegExp(seg.hl, "i") : null;
+    let k = 0;
+    return { frame(t) {
+      while (k < seg.clock.length && seg.clock[k] <= t) { term.write(CAST[seg.i0 + k][2]); castPos = seg.i0 + k + 1; k++; }
+      return () => decorate(t, re, seg);
+    } };
+  },
+  editor(seg) {
+    // the marker line first, then the new block eases in line by line on a green add bar, a snippet hint, a save toast
+    const B = seg.before, A = seg.after, ROWS = 20, LH = 38;
+    $("content").innerHTML = `<div class="panel"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      <span class="tab">${esc(seg.name)}</span></div><div class="view" id="view"><div class="pan" id="pan"><div class="code" id="code"></div></div></div></div>`;
+    const lineHtml = (no, text, cls) => `<div class="ln ${cls}"><span class="no">${no}</span><span class="g">${cls.includes("add") ? "+" : ""}</span><span class="t">${hlPy(text) || " "}</span></div>`;
+    const hint = box($("pan"), "hint"); hint.innerHTML = `<kbd>confirm</kbd> ⇥ snippet`;
+    const toast = document.createElement("div"); toast.className = "toast"; toast.innerHTML = `<i>✓</i>Saved · server reloaded`;
+    $("view").parentElement.appendChild(toast);
+    box($("view").parentElement, "edge");
+    let lastHtml = "", top = null;
+    return { frame(t) {
+      const typing = t >= seg.tAdd, shown = typing ? Math.max(0, Math.min(seg.added.length, Math.floor((t - seg.tAdd) / seg.step) + 1)) : 0;
+      const lines = typing ? A.slice(0, seg.p).concat(seg.added.slice(0, shown), A.slice(A.length - seg.s)) : B;
+      const html = lines.map((l, i) => {
+        const inAdd = typing && i >= seg.p && i < seg.p + shown;
+        return lineHtml(i + 1, l, (inAdd ? "add" : "") + (!typing && i === seg.marker ? " mark" : ""));
+      }).join("");
+      if (html !== lastHtml) { $("code").innerHTML = html; lastHtml = html; }
+      // newest line eases in
+      if (typing && shown) { const k = seg.p + shown - 1, el = $("code").children[k];
+        const e = easeOut((t - seg.tAdd - (shown - 1) * seg.step) / 0.25); el.style.opacity = (0.2 + 0.8 * e).toFixed(3);
+        el.style.transform = `translateY(${((1 - e) * 8).toFixed(1)}px)`; }
+      // keep the marker, and then the newest line, in view
+      const focus = typing ? seg.p + shown - 1 : seg.marker;
+      const want = Math.max(0, Math.min(focus - (typing ? ROWS - 4 : 6), lines.length - ROWS + 1)) * LH;
+      const firstTop = Math.max(0, Math.min(seg.marker - 6, Math.max(0, lines.length - ROWS + 1))) * LH;
+      top = top === null ? firstTop : top + (Math.max(firstTop, want) - top) * 0.35;
+      $("pan").style.transform = `translateY(${(-top).toFixed(1)}px)`;
+      // snippet hint on the blank line above where the block goes, until the block starts
+      const anchor = $("code").children[Math.max(0, seg.marker - 1)];
+      const ho = clamp01(Math.min((t - seg.tHint) / 0.3, (seg.tAdd + 0.5 - t) / 0.3));
+      if (anchor) { hint.style.top = (anchor.offsetTop + 2) + "px"; hint.style.left = (84 + 30) + "px"; }
+      hint.style.opacity = ho.toFixed(3);
+      const to = easeOut((t - seg.tToast) / 0.35);
+      toast.style.opacity = to.toFixed(3); toast.style.transform = `translateY(${((1 - to) * 16).toFixed(1)}px)`;
+    } };
+  },
+  media(seg) {
+    // frames of a browser or console recording; framing = eased crop regions in page fractions
+    $("content").innerHTML = `<div class="frame" id="mframe"><img id="mimg"></div>`;
+    const img = $("mimg"), W = seg.w, H = seg.h, MAXW = 1728, MAXH = 840;
+    let boxes = [];
+    return { async frame(t) {
+      const i = seg.frames[Math.min(seg.frames.length - 1, Math.floor(t * 15 + 1e-6))];
+      const src = `${seg.dir}/${String(i).padStart(5, "0")}.jpg`;
+      if (!img.src.endsWith(src)) { img.src = src; await img.decode().catch(() => {}); }
+      // region at time t: hold each key, ease into it over its own "ease" seconds
+      let r = seg.keys[0].region;
+      for (let k = 1; k < seg.keys.length; k++) {
+        const key = seg.keys[k]; if (key.t > t) break;
+        const e = key.ease ? ease((t - key.t) / key.ease) : 1;
+        const a = seg.keys[k - 1].region, b = key.region, prev = r;
+        r = (e >= 1) ? b : prev.map((v, j) => v + (b[j] - v) * e);
+      }
+      const [rx, ry, rw, rh] = r, s = Math.min(MAXW / (rw * W), MAXH / (rh * H));
+      const bw = rw * W * s, bh = rh * H * s;
+      $("mframe").style.width = bw.toFixed(1) + "px"; $("mframe").style.height = bh.toFixed(1) + "px";
+      img.style.width = W + "px"; img.style.height = H + "px";
+      img.style.transform = `translate(${(-rx * W * s).toFixed(2)}px, ${(-ry * H * s).toFixed(2)}px) scale(${s.toFixed(5)})`;
+      (seg.boxes || []).forEach((bx, j) => {
+        const o = clamp01(Math.min((t - bx.t0) / 0.4, (bx.t1 - t) / 0.2));
+        boxes[j] = boxes[j] || box($("mframe"), "hl-box");
+        const [x, y, w, h] = bx.rect, el = boxes[j];
+        el.style.left = ((x - rx) * W * s).toFixed(1) + "px"; el.style.top = ((y - ry) * H * s).toFixed(1) + "px";
+        el.style.width = (w * W * s).toFixed(1) + "px"; el.style.height = (h * H * s).toFixed(1) + "px";
+        el.style.opacity = o.toFixed(3);
+      });
+    } };
+  },
+};
+
+// ---------- after xterm paints: privacy masks, URL treatment, focus on the latest exchange, camera ----------
+const lineText = (y) => { const l = term.buffer.active.getLine(y); return l ? l.translateToString(true) : ""; };
+const isRule = (s) => /^\s*─{20,}/.test(s);
+function promptRows() {   // submitted prompts (not the input box, which sits right under a rule)
+  const b = term.buffer.active, out = [];
+  for (let y = 0; y < b.length; y++) if (/^❯ \S/.test(lineText(y)) && !isRule(lineText(y - 1))) out.push(y);
+  return out;
+}
+function setText(row, from, to, repl) {   // replace characters [from, to) of a DOM row with repl (same length or shorter)
+  let seen = 0; const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let n, first = true;
+  while ((n = w.nextNode())) {
+    const len = n.nodeValue.length, a = Math.max(from, seen), z = Math.min(to, seen + len);
+    if (a < z) { n.nodeValue = n.nodeValue.slice(0, a - seen) + (first ? repl : "") + n.nodeValue.slice(z - seen); first = false; }
+    seen += len;
+  }
+}
+const PRIVATE = [/ · [^·]*(Defense|Access|Team)[^\n]*$/i, /[\w.+-]+@[\w-]+\.[\w.]+/, /\bthiva\w*/i];
+function decorate(t, re, seg) {
+  const b = term.buffer.active, rows = [...document.querySelectorAll("#term .xterm-rows > div")];
+  const dims = term._core && term._core._renderService && term._core._renderService.dimensions;
+  const base = b.viewportY, cellW = dims ? dims.css.cell.width : 16.8;
+  const pan = $("pan"); pan.querySelectorAll(".hl-box, .dim").forEach(el => el.remove());
+  // logical line text (joins rows the terminal wrapped)
+  const logical = (y) => { let s = y; while (s > 0 && b.getLine(s) && b.getLine(s).isWrapped) s--; let txt = ""; let e = s;
+    do { txt += lineText(e); e++; } while (b.getLine(e) && b.getLine(e).isWrapped); return { s, txt }; };
+  const urlRows = [];
+  let inUrl = false;
+  const rowY = (row) => row.offsetTop + rowTop();
+  rows.forEach((row, i) => {
+    const y = base + i, text = lineText(y);
+    row.style.display = ""; row.style.opacity = "";
+    // SDK-internal warnings are not part of the story: collapse their rows
+    if (/^\[mcp-sdk\]/.test(logical(y).txt)) { row.style.display = "none"; return; }
+    // the account's organisation and plan, e-mail addresses, local user names, home paths
+    for (const p of PRIVATE) { const m = text.match(p); if (m) setText(row, m.index, m.index + m[0].length, " ".repeat(m[0].length)); }
+    const home = text.match(/\/Users\/[^/\s]+\//); if (home) setText(row, home.index, home.index + home[0].length, "~/");
+    // long OAuth URLs: dimmed, so the eye goes to the scope
+    const u = /https?:\/\/\S{30,}/.test(text);
+    inUrl = u || (inUrl && /^\s*(│\s*)?[\w%&=.\-+:/?~#]{16,}─*\s*$/.test(text));
+    if (inUrl) { const lead = (u ? text.search(/https?:/) : text.match(/^\s*(│\s*)?/)[0].length);
+      urlRows.push({ i, lead, txt: text.slice(lead).replace(/─*\s*$/, "") }); }
+  });
+  // the URL rows are veiled except scope=…, which gets a highlight box (row by row where it wraps)
+  if (urlRows.length) {
+    const all = urlRows.map(r => r.txt).join(""), m = all.match(/scope=[\w%+:.\-]+/);
+    let off = 0;
+    urlRows.forEach(({ i, lead, txt }) => {
+      const row = rows[i], len = txt.length;
+      const a = m ? Math.max(m.index, off) - off : len, z = m ? Math.min(m.index + m[0].length, off + len) - off : len;
+      const spans = a < z ? [[0, a], [z, len]] : [[0, len]];
+      for (const [x0, x1] of spans) if (x1 > x0) { const d = box(pan, "dim");
+        d.style.left = (22 + (lead + x0) * cellW) + "px"; d.style.width = ((x1 - x0) * cellW) + "px";
+        d.style.top = rowY(row) + "px"; d.style.height = row.offsetHeight + "px"; }
+      if (a < z) { const bx = box(pan, "hl-box");
+        bx.style.left = (22 + (lead + a) * cellW - 4) + "px"; bx.style.width = ((z - a) * cellW + 8) + "px";
+        bx.style.top = (rowY(row) - 2) + "px"; bx.style.height = (row.offsetHeight + 4) + "px"; }
+      off += len;
+    });
+  }
+  // focus: dim everything above the latest exchange of this beat (or above the input box until Maya asks)
+  const prompts = promptRows();
+  let focusY = null;
+  if (term.beat) {
+    if (prompts.length > term.beat.prompts) focusY = prompts[prompts.length - 1];
+    else { for (let y = b.length - 1; y > 0; y--) if (/^❯/.test(lineText(y)) && isRule(lineText(y - 1))) { focusY = y - 1; break; } }
+  }
+  if (focusY !== null) rows.forEach((row, i) => { if (base + i < focusY && row.style.display !== "none") row.style.opacity = ".3"; });
+  // key line: soft box, no zoom
+  let hlRow = null;
+  if (re && seg.hlAt != null && t >= seg.hlAt - 0.3) rows.forEach((row, i) => { if (row.style.display !== "none" && re.test(lineText(base + i).replace(/\s+/g, " "))) hlRow = row; });
+  if (hlRow) { const bx = box(pan, "hl-box"); bx.style.left = "12px"; bx.style.width = (pan.offsetWidth - 24) + "px";
+    bx.style.top = (hlRow.offsetTop + rowTop() - 3) + "px"; bx.style.height = (hlRow.offsetHeight + 6) + "px";
+    bx.style.opacity = ease((t - Math.max(seg.hlAt - 0.3, 0)) / 0.5).toFixed(3); hlRow.style.opacity = "1"; }
+  // camera: keep the bottom of the content (the input box) in view; never show the start-up banner
+  const vis = rows.filter(r => r.style.display !== "none");
+  const nonEmpty = vis.filter((r, j) => r.textContent.trim().length);
+  const viewH = $("view").offsetHeight;
+  let top = 0;
+  if (nonEmpty.length) {
+    const last = nonEmpty[nonEmpty.length - 1], bottom = last.offsetTop + rowTop() + last.offsetHeight + 16;
+    top = Math.max(0, bottom - viewH);
+    const banner = vis.findIndex(r => /Claude Code v\d/.test(r.textContent));
+    if (banner >= 0) { let e = banner; while (e < vis.length && vis[e].textContent.trim()) e++;
+      top = Math.max(top, vis[Math.min(e, vis.length - 1)].offsetTop + rowTop()); }
+    if (hlRow) { const ht = hlRow.offsetTop + rowTop(); if (ht - 20 < top) top = Math.max(0, ht - 20); }
+  }
+  const p = term.pan;
+  if (!p.init || seg.snapPan) { p.y = top; p.init = true; seg.snapPan = false; } else p.y += (top - p.y) * 0.4;
+  pan.style.transform = `translateY(${(-p.y).toFixed(1)}px)`;
+}
+function rowTop() { const r = document.querySelector("#term .xterm-rows"), pan = $("pan"); let y = 0, el = r;
+  while (el && el !== pan) { y += el.offsetTop; el = el.offsetParent; } return y; }
+
+window.loadCast = (data) => { CAST = data; };
+window.skip = (seg) => new Promise(res => {   // a cut stretch: replay it off screen so the terminal stays continuous
+  if (seg.type !== "claude") return res();
+  if (seg.fresh || !term) { newTerminal(seg.cols, seg.rows); castPos = seg.freshAt ?? seg.i0; }
+  while (castPos < seg.i1) term.write(CAST[castPos++][2]);
+  // let xterm paint while it is attached: rows painted after a card replaces it would be measured at zero width
+  term.write("", () => requestAnimationFrame(() => requestAnimationFrame(res)));
+});
+window.setup = (seg) => {
+  S = seg;
+  $("content").style.top = "84px"; $("content").style.height = "896px";
+  current = R[seg.type](seg);
+  if (seg.type === "claude") seg.snapPan = true;
+};
+window.frame = (t) => new Promise(async res => {
+  chrome(t);
+  const after = await current.frame(t);
+  const done = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (typeof after === "function") after();
+    const snap = document.body.innerHTML; const changed = snap !== lastSnap; lastSnap = snap; res(changed); }));
+  if (term && $("term") && S.type === "claude") term.write("", done); else done();
+});
+</script>
+</body></html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbor Bank</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --navy: #05213F; --deep: #03162B; --card: #0A2C52; --line: #1B4475; --blue: #3688FF;
+          --cyan: #8BF9FA; --mist: #B9C6D8; --dim: #7F93B0; --allow: #34D399; --deny: #FF8A5C; --wait: #FFD166; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: Inter, -apple-system, "Segoe UI", Arial, sans-serif; background: linear-gradient(160deg, var(--navy), var(--deep));
+         color: #fff; min-height: 100vh; padding: 28px 32px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.01em; }
+  #act { font-size: 20px; font-weight: 600; padding: 8px 16px; border-radius: 999px; background: var(--cyan); color: var(--navy); }
+  h2 { font-size: 15px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #8DBBFF; margin: 0 0 12px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; margin-bottom: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 22px; }
+  td { padding: 9px 4px; border-top: 1px solid var(--line); }
+  tr:first-child td { border-top: none; }
+  td.no { font-family: "JetBrains Mono", Menlo, monospace; color: var(--mist); width: 90px; }
+  td.bal { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  tr.mine td { color: var(--cyan); }
+  .flash { animation: flash 1.6s ease; }
+  @keyframes flash { from { background: rgba(255,138,92,.35); } to { background: transparent; } }
+  #events { display: flex; flex-direction: column; gap: 10px; }
+  .ev { display: grid; grid-template-columns: 92px 1fr; gap: 4px 14px; padding: 12px 14px; border-radius: 12px; background: rgba(2,15,31,.6); }
+  .ev.new { animation: rise .5s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(-8px); } }
+  .k { font-family: Menlo, monospace; font-weight: 700; font-size: 18px; padding-top: 2px; }
+  .ALLOW .k { color: var(--allow); } .DENY .k, .BLOCK .k { color: var(--deny); } .WAIT .k { color: var(--wait); }
+  .w { font-family: "JetBrains Mono", Menlo, monospace; font-size: 19px; }
+  .y { grid-column: 2; font-size: 16px; color: var(--dim); }
+  .why { grid-column: 2; font-size: 17px; }
+  .DENY .why, .BLOCK .why { color: var(--deny); } .WAIT .why { color: var(--wait); }
+  .actline { text-align: center; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--cyan); padding: 6px 0; }
+  .empty { color: var(--dim); font-size: 18px; }
+</style>
+</head>
+<body>
+<header><h1>Harbor Bank</h1><p id="act">Act 1 · Open</p></header>
+<section><h2>Accounts</h2><table id="accounts"></table></section>
+<section><h2>Server decisions</h2><div id="events"><p class="empty">No calls yet.</p></div></section>
+<script>
+const money = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let last = {}, seen = 0;
+async function tick() {
+  try {
+    const accounts = await (await fetch("accounts.json", { cache: "no-store" })).json();
+    document.getElementById("accounts").innerHTML = accounts.map(a =>
+      `<tr id="a${a.no}" class="${a.mine ? "mine" : ""}"><td class="no">${a.no}</td><td>${esc(a.holder)}</td><td class="bal">${money(a.balance)}</td></tr>`).join("");
+    for (const a of accounts) {
+      if (last[a.no] !== undefined && last[a.no] !== a.balance) document.getElementById("a" + a.no).classList.add("flash");
+      last[a.no] = a.balance;
+    }
+  } catch (e) {}
+  try {
+    const text = await (await fetch("events.jsonl", { cache: "no-store" })).text();
+    const events = text.trim() ? text.trim().split("\n").map(l => JSON.parse(l)) : [];
+    const acts = events.filter(e => e.kind === "ACT");
+    if (acts.length) document.getElementById("act").textContent = acts[acts.length - 1].what;
+    const since = acts.length ? events.lastIndexOf(acts[acts.length - 1]) + 1 : 0;
+    const shown = events.slice(since).filter(e => e.kind !== "ACT").slice(-6).reverse();
+    if (events.length !== seen) {
+      document.getElementById("events").innerHTML = shown.length ? shown.map((e, i) =>
+        `<div class="ev ${e.kind} ${i === 0 && events.length > seen ? "new" : ""}"><span class="k">${e.kind}</span><span class="w">${esc(e.what)}</span>` +
+        (e.why ? `<span class="why">${esc(e.why)}</span>` : "") + `<span class="y">${esc(e.who)}</span></div>`).join("")
+        : '<p class="empty">No calls yet.</p>';
+      seen = events.length;
+    }
+  } catch (e) {}
+}
+tick(); setInterval(tick, 700);
+</script>
+</body>
+</html>

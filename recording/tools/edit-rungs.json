@@ -1,0 +1,286 @@
+{
+  "name": "rungs",
+  "video": "harbor-bank-demo.mp4",
+  "clips_dir": "clips",
+  "intro": {
+    "title": "Building secure MCP servers with FastMCP",
+    "sub": "A FastMCP server for Harbor Bank, secured with ThunderID"
+  },
+  "outro": {
+    "title": "Harbor Bank · MCP server secured with ThunderID",
+    "sub": "The higher the risk, the more ThunderID asks"
+  },
+  "exclude_beats": [
+    "restart"
+  ],
+  "skip_unmapped": true,
+  "chapters": [
+    {
+      "id": "rung1",
+      "beats": [
+        "rung1-read"
+      ],
+      "chip": [
+        "Step 1",
+        "· Connect and read"
+      ],
+      "card": {
+        "label": "Low risk",
+        "title": "1 · Connect and read",
+        "sub": "Only Maya's agent, only for this server, only reading"
+      },
+      "clips": {
+        "rung1-read": "rung1-read"
+      }
+    },
+    {
+      "id": "rung2",
+      "beats": [
+        "rung2-act"
+      ],
+      "chip": [
+        "Step 2",
+        "· Ask for more when needed"
+      ],
+      "card": {
+        "label": "Medium risk",
+        "title": "2 · Ask for more when needed",
+        "sub": "Maya adds transfer only when the agent asks"
+      },
+      "clips": {
+        "rung2-act": "rung2-act"
+      }
+    },
+    {
+      "id": "rung3",
+      "beats": [
+        "rung3-add",
+        "rung3-confirm-approve",
+        "rung3-confirm-deny"
+      ],
+      "chip": [
+        "Step 3",
+        "· Confirm each transfer"
+      ],
+      "card": {
+        "label": "High risk",
+        "title": "3 · Confirm each transfer",
+        "sub": "Money moves only for the transfer Maya confirms"
+      },
+      "clips": {
+        "rung3-add": "rung3-add",
+        "rung3-confirm-approve": "rung3-confirm-approve",
+        "rung3-confirm-deny": "rung3-confirm-deny"
+      }
+    },
+    {
+      "id": "rung4",
+      "beats": [
+        "rung4-revoke"
+      ],
+      "chip": [
+        "Step 4",
+        "· Suspend"
+      ],
+      "card": {
+        "label": "Any time",
+        "title": "4 · Suspend",
+        "sub": "Suspend the agent and its tokens are revoked"
+      },
+      "clips": {
+        "rung4-revoke": "rung4-revoke"
+      }
+    }
+  ],
+  "captions": {
+    "rung1-read": [
+      {
+        "shell": "-si localhost:8000/mcp",
+        "text": "No token, so the server returns 401 and points to its auth metadata"
+      },
+      {
+        "shell": "oauth-protected-resource",
+        "text": "The metadata names ThunderID and asks only for view_account"
+      },
+      {
+        "claude": "Starting ?authentication",
+        "text": "Claude Code reads that metadata and finds ThunderID"
+      },
+      {
+        "clip": "signin",
+        "text": "Maya signs in, and ThunderID asks to allow view_account, nothing more"
+      },
+      {
+        "claude": "Authenticated",
+        "text": "The token works for this server only, and only for reading"
+      },
+      {
+        "claude": "Show ?my ?account",
+        "text": "Claude reads Maya's balance on her behalf"
+      }
+    ],
+    "rung2-act": [
+      {
+        "claude": "Transfer ?\\$60 ",
+        "text": "Maya asks for a $60 transfer. Reading access is not enough"
+      },
+      {
+        "claude": "needs additional permissions",
+        "text": "The server refuses with 403 and names the missing scope, transfer"
+      },
+      {
+        "clip": "signin",
+        "text": "ThunderID asks Maya to add the transfer permission"
+      },
+      {
+        "claude": "sent ?\\$60\\.|\\$60\\.00 ?(to|transfer)|went ?through",
+        "text": "The $60 goes through"
+      },
+      {
+        "claude": "sent ?\\$600|\\$600\\.00",
+        "text": "The $600 typo goes through too. A scope doesn't say which transfer."
+      }
+    ],
+    "rung3-confirm-approve": [
+      {
+        "claude": "Transfer ?\\$60",
+        "text": "Maya asks for the same $60 transfer again"
+      },
+      {
+        "claude": "needs your approval",
+        "text": "Harbor Bank asks Maya to confirm this exact transfer"
+      },
+      {
+        "clip": "approval",
+        "text": "Maya approves this $60 transfer"
+      },
+      {
+        "clip": "approval",
+        "phase": "result",
+        "text": "Approved. The $60 goes through"
+      }
+    ],
+    "rung3-confirm-deny": [
+      {
+        "claude": "Transfer ?\\$600",
+        "text": "Next request, for $600 by mistake"
+      },
+      {
+        "clip": "approval",
+        "text": "A $600 typo. Maya sees the amount and denies it"
+      },
+      {
+        "clip": "approval",
+        "phase": "result",
+        "text": "Denied. No money moved"
+      }
+    ],
+    "rung4-revoke": [
+      {
+        "clip": "console",
+        "text": "The bank suspends Maya's agent. Its tokens are revoked"
+      },
+      {
+        "claude": "Show ?my ?account",
+        "text": "Maya's agent tries to read her account again"
+      },
+      {
+        "claude": "sign ?in ?again",
+        "text": "The old token no longer works, so the bank asks for a new sign-in"
+      },
+      {
+        "claude": "Starting ?authentication",
+        "text": "Maya's agent tries to sign in again"
+      },
+      {
+        "clip": "signin",
+        "text": "Suspended, so ThunderID won't sign Maya's agent back in"
+      }
+    ],
+    "rung3-add": [
+      {
+        "editor": true,
+        "text": "Maya's bank adds one check: confirm each transfer"
+      }
+    ]
+  },
+  "cut": [
+    {
+      "beat": "rung2-act",
+      "on": "didn't ?complete|declined"
+    }
+  ],
+  "locations": {},
+  "peeks": [
+    {
+      "file": "dp-personal-agents",
+      "after": "rung1",
+      "caption": "In the Data Plane console, Maya's Claude is her personal agent, usable by her alone",
+      "loc": "ThunderID · Data Plane console",
+      "from": "c-1-1.4",
+      "to": "c-1+4.4",
+      "keys": [
+        {
+          "at": "c-1-1.4",
+          "region": [
+            0.2,
+            0.06,
+            0.76,
+            0.56
+          ]
+        },
+        {
+          "at": "c-1+0.3",
+          "region": [
+            0.2,
+            0.13,
+            0.47,
+            0.53
+          ],
+          "ease": 0.7
+        }
+      ],
+      "boxes": [
+        {
+          "from": "c-1+1.1",
+          "rect": [
+            0.226,
+            0.574,
+            0.425,
+            0.046
+          ]
+        }
+      ]
+    },
+    {
+      "file": "cp-intent",
+      "after": "rung3",
+      "caption": "In the Control Plane console, the Transfer intent defines the screen Maya confirms",
+      "loc": "ThunderID · Control Plane console",
+      "from": "c-1+0.1",
+      "to": "c-1+4.6",
+      "keys": [
+        {
+          "at": "c-1+0.1",
+          "region": [
+            0.234,
+            0.07,
+            0.43,
+            0.575
+          ]
+        }
+      ],
+      "boxes": [
+        {
+          "from": "c-1+0.9",
+          "rect": [
+            0.316,
+            0.372,
+            0.26,
+            0.064
+          ]
+        }
+      ]
+    }
+  ]
+}
