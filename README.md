@@ -7,20 +7,22 @@ secured with ThunderID. The talk climbs a risk ladder: the higher the risk, the 
 |---|---|---|---|---|
 | 1 · Connect and read | low | A token issued for this server, through Maya's own agent | 401 + protected resource metadata, OAuth with PKCE, audience | Personal agent registered by Maya (`sub` = Maya, `act` = her agent), MCP resource server, introspection on every call |
 | 2 · Ask for more when needed | medium | Each tool needs its permission and Maya's consent | 403 `insufficient_scope`, step-up | Tool permissions, consent screen |
-| 3 · Confirm each transfer | high | Maya confirms exactly this transfer; over $2,000 is refused | URL elicitation (2025-11-25) | Transfer intent (RAR) with limit and decrease-only, pushed request, confirmation page |
-| 4 · Revoke | any time | Suspend the agent; its tokens stop at once | | Agent suspend, token revocation |
+| 3 · Confirm each transfer | high | Maya confirms exactly this transfer with her passkey; over $2,000 is refused | URL elicitation (2025-11-25) | Transfer intent (RAR) with limit and decrease-only, pushed request, passkey sign-in (`acr` = `phr`) the server checks, confirmation page |
+| Closing · Audit | after | Every access and every decision is on record | | Audit events: who got access, through which agent, beside the server's own decision log |
 
 The server also checks that an account belongs to the caller (`OnlyYourOwnAccounts`): the bank's own data rule.
+The bank screen lists every decision, and each allowed call shows the checks it passed
+(`✓ token for this server · ✓ scope transfer · ✓ Maya's account`).
 
 ```
-demo                 backstage helper: setup, prepare, up, check, restore, step, suspend, down
+demo                 backstage helper: setup, prepare, up, passkey, check, step, audit, restore, suspend, down
 server/server.py     the MCP server, one section per check (shown on the slides)
 server/steps/        step2.py (no confirmation yet) and step3.py (finished): what server.py is reset to
 server/security.py   plumbing: the 403 layer, the approval page and its callback
 server/bank.py       the bank's accounts and the decision log
 maya/                Claude Code's folder: Harbor Bank persona, only the harbor tools
 thunderid/harbor-config.yaml   Harbor Bank's ThunderID config (imported by ./demo prepare)
-verify/stage_setup.py          prepare / restore / check / suspend
+verify/stage_setup.py          prepare / restore / check / passkey / audit / suspend
 .vscode/harbor-bank.code-snippets   the `confirm` snippet that adds step 3 live
 recording/tools/     renders the backup recordings used on the slides
 ```
@@ -29,6 +31,8 @@ recording/tools/     renders the backup recordings used on the slides
 
 - macOS (Apple silicon or Intel). `./demo setup` downloads the matching ThunderID 2.0.0-m2 build.
 - Python 3.10 or newer, `curl`, `jq`, `openssl`.
+- A Mac with Touch ID and a browser that supports passkeys (Chrome or Safari). Step 3's approval uses Maya's
+  passkey, in the browser Claude Code opens links in (your default browser).
 - [Claude Code](https://code.claude.com/docs) (`claude` on your PATH), signed in.
 - VS Code with the `code` command (Command Palette › *Shell Command: Install 'code' command in PATH*).
   `./demo up` opens `server/server.py` in it.
@@ -42,21 +46,34 @@ cd thunderid-mcp-demo
 
 ```bash
 ./demo setup                 # Python envs, Playwright's Chromium, ThunderID 2.0.0-m2 download
+./demo prepare               # creates ThunderID's local TLS certificate (kept across later prepares)
+security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db thunderid/thunderid.cert
 cd maya && claude            # accept the folder trust prompt once, then /exit
-open https://localhost:8190/gate   # trust the self-signed certificate once in your browser
 ```
+
+The `security` command makes this Mac trust ThunderID's self-signed certificate (it asks for your password; restart
+the browser afterwards). Browsers refuse passkeys on a page with a certificate warning, so clicking through the
+warning is not enough. The certificate stays the same across `./demo prepare` runs (it is kept in `thunderid/tls/`),
+so you do this once. To undo it:
+`security delete-certificate -Z "$(openssl x509 -in thunderid/thunderid.cert -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)" ~/Library/Keychains/login.keychain-db`.
 
 ## Before the talk (5 minutes)
 
 ```bash
 ./demo prepare    # fresh ThunderID, Harbor Bank config, Maya's personal agent registered, Claude wired, self-check
 ./demo up         # MCP server (:8000, reloads on save), bank screen (:8001), and VS Code with server/server.py
+./demo passkey    # Maya registers her passkey in your browser: sign in as maya / Maya@1234, then Touch ID
 ./demo check      # every line must be ✅
 ```
 
 `prepare` puts `server/server.py` on step 2: every check except the step 3 confirmation, with a marker line
 `# ⬇ step 3 goes here` where you add it live. It ends with a self-check that signs in through Maya's agent and
-opens a confirmation page headlessly; it never signs Claude Code in, so the first sign-in on stage is fresh.
+approves a transfer headlessly with a virtual passkey; it never signs Claude Code in, so the first sign-in on stage
+is fresh.
+
+`prepare` starts ThunderID from scratch, so it also wipes Maya's passkey: run `./demo passkey` after every
+`prepare`. `./demo restore` keeps it. The passkey lives in your browser's passkey store (iCloud Keychain or the
+browser profile) for `localhost`; old ones from earlier prepares can be deleted there.
 
 Windows: slides on the projector. One alt-tab away: VS Code (`server/server.py`, large font), a terminal in
 `maya/` for Claude Code, a terminal for curl, the browser, and the Data Plane console
@@ -82,18 +99,17 @@ Rescue: `./demo step 3` puts the finished file in place; `./demo step 2` goes ba
 |---|---|---|
 | 1 | Terminal: `curl -si localhost:8000/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` | `401` and `www-authenticate: Bearer resource_metadata=...` |
 | 1 | Terminal: `curl -s localhost:8000/.well-known/oauth-protected-resource/mcp \| jq` | `authorization_servers: ["https://localhost:8190"]`, `scopes_supported: ["view_account"]`: where to sign in, and reading only |
-| 1 | Terminal in `maya/`: `claude mcp login harbor`. Browser: `maya` / `Maya@1234`; consent "Maya's Claude wants to access your resources on your behalf" lists only **view_account**: tick it › Allow | login completes |
+| 1 | Terminal in `maya/`: `claude mcp login harbor`. Browser: `maya` / `Maya@1234`; consent "Maya's Claude wants to act for you at Harbor Bank" lists only **view_account**: tick it › Allow | login completes |
 | 1 | `claude`, then *Show my account 4821.* | balance |
 | 1 | Peek: Data Plane console › Agents › **Personal agents** › Maya's Claude | owner Maya, owner only |
 | 2 | Claude: *Transfer $60 from my account 4821 to Jake's account 2231.* | 403, "Re-authenticate now?" › **Re-authenticate in browser** › sign in › tick **transfer** › Allow. The $60 goes through |
 | 2 | Peek: Control Plane console › Resource servers › Harbor Bank MCP | one permission per tool |
-| 2 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* (the typo) | it goes through too: a scope says the agent may transfer, not which transfer |
+| 2 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* (the typo) | it goes through too; the bank screen shows every check passed. A scope says the agent may transfer, not which transfer |
 | 3 | VS Code: on `# ⬇ step 3 goes here` type `confirm`, Tab, Cmd+S. In Claude: `/exit`, then `claude --continue` | server reloads; Claude reconnects with the conversation on screen |
-| 3 | Claude: *Transfer $60 from my account 4821 to Jake's account 2231.* › **Accept** (within a minute) | ThunderID's page: sign in, "Transfer 60 USD from account 4821 to account 2231" › **Allow** › "Approved. The transfer is going through."; Claude: sent $60 |
-| 3 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* › **Accept** | approval page › **Deny** › "Not approved. No money was moved." |
+| 3 | Claude: *Transfer $60 from my account 4821 to Jake's account 2231.* › **Accept** (within a minute) | ThunderID's page "Confirm it's you" › **Use passkey** › Touch ID › "Transfer 60 USD from account 4821 to account 2231" › **Allow** › "Approved. The transfer is going through."; Claude: sent $60. Bank screen: `✓ confirmed with passkey` |
+| 3 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* › **Accept** | **Use passkey** › Touch ID › **Deny** › "Not approved. No money was moved." |
 | 3 | Peek: Control Plane console › Intents › Transfer | $2,000 limit, Maya can only lower |
-| 4 | Data Plane console › Agents › Personal agents › Maya's Claude › Actions › **Suspend**, note "Access revoked at the customer's request" | banner "Suspended" |
-| 4 | Claude: *Show my account 4821.* | fails: harbor needs sign-in again |
+| Close | Terminal: `./demo audit` | one timeline: ThunderID's audit events (consents, tokens issued to Maya's Claude for Maya, the bank's approvals) beside Harbor Bank's ALLOW / DENY / WAIT decisions |
 
 Why only `view_account` at first: the server advertises only what reading needs (`scopes_supported`), as the MCP
 spec's scope-minimization guidance recommends. Maya asked for her balance, so that is all her agent holds; when she
@@ -102,14 +118,24 @@ time you use it.
 
 Optional: lower an amount on the approval page, or ask for $5,000 (ThunderID refuses it).
 
+Why a passkey for approvals only: signing the agent in (steps 1 and 2) uses Maya's password; moving money needs a
+phishing-resistant sign-in on her own device, which an agent can never hold. Harbor's server asks for it in the
+approval request (`acr_values=phr`, `max_age=0`) and checks the approval's ID token itself (`acr` = `phr`,
+`auth_time` after the request), because ThunderID falls back to the app's own sign-in options when a request's
+`acr_values` cannot be met.
+
 ## Between run-throughs
 
 ```bash
-./demo restore    # balances back, Maya's agent unsuspended, Claude signs in fresh next time (~10 s)
+./demo restore    # balances back, Maya's agent active, Claude signs in fresh next time, passkey kept (~10 s)
 ./demo check
 ```
 
-`./demo suspend` rehearses the last beat without the console.
+`./demo audit` starts its timeline after the last `prepare`, `restore` or `check`, so their own sign-ins stay out.
+
+Try suspension yourself (not part of the talk): `./demo suspend` suspends Maya's agent (or Data Plane console ›
+Agents › Personal agents › Maya's Claude › Actions › Suspend); her agent's next call fails because every token is
+checked with ThunderID on each call. `./demo restore` brings the agent back.
 
 ## If something fails on stage
 
@@ -121,4 +147,7 @@ Each live beat has its recording on the next slide: click forward and keep talki
 | Claude says harbor needs sign-in at the first beat | Expected: that is the first beat. `/mcp` › harbor › Authenticate |
 | Consent screen has no ticks | Personal agents start with every tool unticked; tick what the beat says |
 | Approval prompt gone from Claude Code | It times out if left; ask the transfer again |
+| Approval page says passkeys aren't supported, or shows a certificate warning | This Mac doesn't trust ThunderID's certificate: run the `security add-trusted-cert` command from One-time setup, restart the browser |
+| Touch ID finds no passkey for `localhost` | Run `./demo passkey` (needed after every `prepare`) |
+| Approval refused with "not confirmed with a passkey" | The server's own check: the approval's ID token did not say `acr` = `phr`. Check the harbor-bank app still has `acrValues: [phr]` |
 | Escape twice opened "Rewind" | Escape once to leave it |

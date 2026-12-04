@@ -4,7 +4,8 @@
   trust_demo_certificate()      httpx client that trusts the demo ThunderID's self-signed certificate
   require_scopes(map)           HTTP layer: a tool call without its scope gets 403 insufficient_scope (step-up)
   approve_in_browser(ctx, d)    MCP URL elicitation (2025-11-25): Maya confirms exactly this transfer on ThunderID's
-                                page; RAR over a pushed authorization request with the server's own client
+                                page, signed in with her passkey; RAR over a pushed authorization request with the
+                                server's own client
   approval_routes(mcp)          the page ThunderID sends her back to; it wakes the waiting tool call
   tell_claude(result, ...)      say so in the tool result when Maya lowered the amount
 """
@@ -14,6 +15,7 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 import uuid
 
 import httpx
@@ -121,7 +123,7 @@ def approval_routes(mcp) -> None:
     async def callback(request):
         params = dict(request.query_params)
         pending = _pending.get(params.get("state", ""))
-        if pending is None or params.get("iss", THUNDERID) != THUNDERID:
+        if pending is None or params.get("iss") != THUNDERID:  # RFC 9207: ThunderID always sends iss
             return HTMLResponse("This approval has expired.", status_code=400)
         if not pending["returned"].done():
             pending["returned"].set_result(params)
@@ -134,21 +136,27 @@ def approval_routes(mcp) -> None:
                             "<p>You can close this tab and go back to your agent.</p></body>")
 
 
-async def approve_in_browser(ctx, detail: dict) -> dict | None:
-    """Ask Maya to confirm exactly this detail on ThunderID's page; return what she approved, or None."""
+SIGN_IN_NAMES = {"phr": "a passkey"}   # ACR values (OpenID EAP): "phr" = phishing-resistant sign-in
+
+
+async def approve_in_browser(ctx, detail: dict, sign_in: str = "phr") -> dict | None:
+    """Ask Maya to confirm exactly this detail on ThunderID's page, signed in with `sign_in` (an ACR value) right
+    now; return what she approved, or None."""
     sub = _caller_sub()
     session = ctx.session
     caps = session.client_params.capabilities if session.client_params else None
     if not (caps and caps.elicitation and caps.elicitation.url):  # never send a mode the client did not declare
         raise ToolError("This agent cannot open Harbor Bank's confirmation page, so no money was moved.")
 
-    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    state, verifier, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(48), secrets.token_urlsafe(16)
+    asked_at = int(time.time())
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     async with httpx.AsyncClient(verify=bank.settings()["THUNDERID_CA_CERT"], auth=(HARBOR_CLIENT_ID, HARBOR_CLIENT_SECRET)) as tid:
         par = (await tid.post(f"{THUNDERID}/oauth2/par", data={  # the transfer travels back-channel (RFC 9126)
             "response_type": "code", "redirect_uri": CALLBACK_URL, "scope": "openid", "state": state,
             "code_challenge": challenge, "code_challenge_method": "S256", "resource": MCP_URL,
-            "login_hint": bank.username_of(sub) or "", "authorization_details": json.dumps([detail])})).json()
+            "login_hint": bank.username_of(sub) or "", "authorization_details": json.dumps([detail]),
+            "acr_values": sign_in, "max_age": "0", "nonce": nonce})).json()   # signed in this way, just now
     if "request_uri" not in par:
         bank.record("DENY", bank.call_text("transfer", detail), why=f"ThunderID refused it: {par.get('error')}")
         return None
@@ -166,7 +174,9 @@ async def approve_in_browser(ctx, detail: dict) -> dict | None:
             return None
         params = await asyncio.wait_for(pending["returned"], 300)
         await session.send_elicit_complete(elicitation_id, related_request_id=ctx.request_id)
-        approved = await _redeem(params, verifier, detail, sub)
+        approved = await _redeem(params, verifier, detail, sub, sign_in, nonce, asked_at)
+        if approved:
+            bank.passed(f"confirmed with {SIGN_IN_NAMES.get(sign_in, sign_in).removeprefix('a ')}")
         return approved
     except TimeoutError:
         return None
@@ -181,8 +191,14 @@ def _caller_sub() -> str:
     return get_access_token().claims["sub"]
 
 
-async def _redeem(params: dict, verifier: str, detail: dict, sub: str) -> dict | None:
-    """Exchange the code (server's own client, PKCE), check the approval is Maya's and covers the request."""
+_id_token_verifier = JWTVerifier(jwks_uri=f"{THUNDERID}/oauth2/jwks", issuer=THUNDERID, audience=HARBOR_CLIENT_ID,
+                                 http_client=trust_demo_certificate())
+
+
+async def _redeem(params: dict, verifier: str, detail: dict, sub: str, sign_in: str, nonce: str,
+                  asked_at: int) -> dict | None:
+    """Exchange the code (server's own client, PKCE), check the approval is Maya's, signed in the way the bank
+    asked for just now, and covers the request."""
     if "code" not in params:
         return None
     async with httpx.AsyncClient(verify=bank.settings()["THUNDERID_CA_CERT"], auth=(HARBOR_CLIENT_ID, HARBOR_CLIENT_SECRET)) as tid:
@@ -192,6 +208,14 @@ async def _redeem(params: dict, verifier: str, detail: dict, sub: str) -> dict |
     approval = await _approval_verifier.verify_token(token.get("access_token", ""))
     if approval is None or approval.claims.get("sub") != sub:   # the person who confirmed is the caller
         return None
+    # ThunderID falls back to the app's own sign-in options when a request's acr_values can't be met, so the
+    # server checks how Maya signed in itself: the ID token's acr, and auth_time no older than this request.
+    signed_in = await _id_token_verifier.verify_token(token.get("id_token", ""))
+    claims = signed_in.claims if signed_in else {}
+    if (claims.get("nonce") != nonce or claims.get("sub") != sub or claims.get("acr") != sign_in
+            or int(claims.get("auth_time") or 0) < asked_at - 5):
+        raise ToolError(f"The approval was not confirmed with {SIGN_IN_NAMES.get(sign_in, sign_in)}, "
+                        "so no money was moved.")
     return next((d for d in approval.claims.get("authorization_details") or []
                  if d.get("type") == detail["type"] and d.get("from_account") == detail["from_account"]
                  and d.get("to_account") == detail["to_account"] and 0 < d.get("amount", 0) <= detail["amount"]), None)

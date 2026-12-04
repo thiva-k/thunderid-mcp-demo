@@ -21,3 +21,6 @@ thunderid/harbor-secrets.env
 maya/.claude/settings.local.json
 slides/
 thunderid/*.part
+thunderid/tls/
+thunderid/selfcheck-passkey.json
+thunderid/audit-since

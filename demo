@@ -6,10 +6,12 @@
 #   ./demo prepare    the talk's starting point in one go: fresh ThunderID, Harbor Bank's config, Maya's personal
 #                     agent registered, server/.env, Claude Code pointed at it, self-check (under a minute)
 #   ./demo up         start the MCP server and the bank screen in the background, and open server.py in VS Code
+#   ./demo passkey    after every prepare: Maya registers her passkey in your browser (Touch ID) for step 3
 #   ./demo step N     put server.py on step 2 (no confirmation yet) or step 3 (finished); rescue if live typing goes wrong
 #   ./demo check      preflight: is everything ready for the first beat?
 #   ./demo restore    between run-throughs: balances back, Maya's agent active, Claude signs in fresh (~10 s)
-#   ./demo suspend    rehearse the last beat without the console: suspend Maya's agent
+#   ./demo audit      the closing: this run's audit trail, ThunderID's events beside Harbor Bank's decisions
+#   ./demo suspend    try suspension yourself: suspend Maya's agent (./demo restore brings it back)
 #   ./demo down       stop the server, the bank screen and ThunderID
 set -euo pipefail
 source "$(dirname "$0")/scripts/env.sh"
@@ -41,7 +43,6 @@ case "${1:-help}" in
     rm -f screen/events.jsonl screen/accounts.json server/.bank-state.json thunderid/maya-agent.env
     cp server/steps/step2.py server/server.py
     "$PY" verify/stage_setup.py prepare
-    echo "Next: ./demo up, then ./demo check"
     ;;
   up)
     curl -sk -f -o /dev/null "$TID_DP/health/readiness" 2>/dev/null || ./scripts/start-thunderid.sh
@@ -69,10 +70,16 @@ case "${1:-help}" in
     esac
     echo "server.py is on step $2 (the server reloads by itself)"
     ;;
+  passkey)
+    need_tools
+    listening "$SCREEN_PORT" || bg screen python3 -m http.server "$SCREEN_PORT" --bind 127.0.0.1 -d screen
+    "$PY" verify/stage_setup.py passkey
+    ;;
+  audit) "$PY" verify/stage_setup.py audit ;;
   suspend) "$PY" verify/stage_setup.py suspend ;;
   down)
     for p in "$MCP_PORT" "$SCREEN_PORT"; do lsof -ti "tcp:$p" -sTCP:LISTEN | xargs kill 2>/dev/null || true; done
     ./scripts/stop-thunderid.sh
     ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

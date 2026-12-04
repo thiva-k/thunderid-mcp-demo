@@ -78,27 +78,6 @@ class OnlyYourOwnAccounts(Middleware):
 mcp.add_middleware(OnlyYourOwnAccounts())
 
 
-# ── Check 4 · This exact action? ───────────────────────────────────────────────
-# A scope is standing permission. Each transfer also needs Maya's approval of exactly that transfer:
-# the server asks her (MCP URL elicitation) to approve it on ThunderID's page (RAR), with its own client.
-class ApproveEachTransfer(Middleware):
-    async def on_call_tool(self, context, call_next):
-        if context.message.name != "transfer":
-            return await call_next(context)
-        args = context.message.arguments
-        amount = float(args["amount"])
-        asked = {"type": "transfer", "from_account": str(args["from_account"]),   # this exact transfer
-                 "to_account": str(args["to_account"]), "amount": int(amount) if amount.is_integer() else amount}
-        if asked["amount"] <= 0 or not bank.exists(asked["to_account"]):
-            raise ToolError("That transfer isn't valid.")
-        approved = await security.approve_in_browser(context.fastmcp_context, asked)   # Maya confirms, lowers or denies
-        if approved is None:
-            raise ToolError("Maya did not approve this transfer.")
-        args["amount"] = approved["amount"]                          # she may have lowered it
-        return security.tell_claude(await call_next(context), asked, approved)
-
-
-mcp.add_middleware(ApproveEachTransfer())
-security.approval_routes(mcp)
+# ⬇ step 3 goes here
 
 app = mcp.http_app(middleware=http_middleware)

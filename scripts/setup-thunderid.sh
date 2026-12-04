@@ -61,8 +61,38 @@ YAML
 printf 'SETUP_CLIENT_ID=harbor-demo-setup\nSETUP_CLIENT_SECRET=%s\n' "$SETUP_SECRET" > "$DEMO_ROOT/thunderid/automation.env"
 chmod 600 "$DEMO_ROOT/thunderid/automation.env"
 
+# Passkey sign-in for Harbor Bank's transfer approvals. An app may only name an ACR the deployment knows,
+# so register "phr" (phishing-resistant, from the OpenID EAP ACR values) on the Data Plane, which issues the
+# tokens, and on the Control Plane, which validates the apps it imports.
+for plane in dp cp; do
+  cat >> "$TID_HOME/$plane/deployment.yaml" <<'YAML'
+
+oauth:
+  auth_class:
+    amrs:
+      - hwk
+      - user
+    acr_amr:
+      phr:
+        - hwk
+        - user
+YAML
+done
+
+# Keep one TLS certificate across setups: the presenter's browser trusts it once (passkeys need a page
+# without certificate errors), and setup.sh only generates the files that are missing.
+TLS_KEEP="$DEMO_ROOT/thunderid/tls"
+if [ -f "$TLS_KEEP/server.cert" ] && [ -f "$TLS_KEEP/server.key" ] &&
+   openssl x509 -checkend 604800 -noout -in "$TLS_KEEP/server.cert" > /dev/null; then
+  mkdir -p "$TID_HOME/auth-dp/config/certs"
+  cp "$TLS_KEEP/server.cert" "$TLS_KEEP/server.key" "$TID_HOME/auth-dp/config/certs/"
+fi
+
 echo "⚙️  Running the quickstart setup (takes ~30s)"
 (cd "$TID_HOME" && ./setup.sh > "$DEMO_ROOT/thunderid/setup.log" 2>&1) || {
   tail -30 "$DEMO_ROOT/thunderid/setup.log"; exit 1; }
+mkdir -p "$TLS_KEEP" && chmod 700 "$TLS_KEEP"
+cp "$TID_HOME/auth-dp/config/certs/server.cert" "$TID_HOME/auth-dp/config/certs/server.key" "$TLS_KEEP/"
+chmod 600 "$TLS_KEEP/server.key"
 cp "$TID_HOME/dp/config/certs/server.cert" "$TID_CERT"
 echo "✅ ThunderID $TID_VERSION is set up. Start it with scripts/start-thunderid.sh"

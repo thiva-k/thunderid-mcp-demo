@@ -74,21 +74,21 @@
       }
     },
     {
-      "id": "rung4",
+      "id": "closing",
       "beats": [
-        "rung4-revoke"
+        "closing-audit"
       ],
       "chip": [
-        "Step 4",
-        "· Suspend"
+        "On the record",
+        ""
       ],
       "card": {
-        "label": "Any time",
-        "title": "4 · Suspend",
-        "sub": "Suspend the agent and its tokens are revoked"
+        "label": "Audit",
+        "title": "On the record",
+        "sub": "ThunderID's audit and Harbor Bank's decisions, in one timeline"
       },
       "clips": {
-        "rung4-revoke": "rung4-revoke"
+        "closing-audit": "closing-audit"
       }
     }
   ],
@@ -137,6 +137,10 @@
         "text": "The $60 goes through"
       },
       {
+        "claude": "Transfer ?\\$600",
+        "text": "Then Maya types $600 by mistake"
+      },
+      {
         "claude": "sent ?\\$600|\\$600\\.00",
         "text": "The $600 typo goes through too. A scope doesn't say which transfer."
       }
@@ -152,7 +156,12 @@
       },
       {
         "clip": "approval",
-        "text": "Maya approves this $60 transfer"
+        "text": "Maya confirms with her passkey (Touch ID)"
+      },
+      {
+        "clip": "approval",
+        "text": "Maya approves this $60 transfer",
+        "phase": "card"
       },
       {
         "clip": "approval",
@@ -167,7 +176,12 @@
       },
       {
         "clip": "approval",
-        "text": "A $600 typo. Maya sees the amount and denies it"
+        "text": "Maya confirms with her passkey (Touch ID)"
+      },
+      {
+        "clip": "approval",
+        "text": "A $600 typo. Maya sees the amount and denies it",
+        "phase": "card"
       },
       {
         "clip": "approval",
@@ -175,32 +189,21 @@
         "text": "Denied. No money moved"
       }
     ],
-    "rung4-revoke": [
-      {
-        "clip": "console",
-        "text": "The bank suspends Maya's agent. Its tokens are revoked"
-      },
-      {
-        "claude": "Show ?my ?account",
-        "text": "Maya's agent tries to read her account again"
-      },
-      {
-        "claude": "sign ?in ?again",
-        "text": "The old token no longer works, so the bank asks for a new sign-in"
-      },
-      {
-        "claude": "Starting ?authentication",
-        "text": "Maya's agent tries to sign in again"
-      },
-      {
-        "clip": "signin",
-        "text": "Suspended, so ThunderID won't sign Maya's agent back in"
-      }
-    ],
     "rung3-add": [
       {
         "editor": true,
         "text": "Maya's bank adds one check: confirm each transfer"
+      }
+    ],
+    "closing-audit": [
+      {
+        "shell": "audit",
+        "text": "Every decision is on the record, from ThunderID's audit and Harbor Bank's checks"
+      },
+      {
+        "shell": "audit",
+        "line": "DENY .*\\$600",
+        "text": "The $600 mistake passed on scope alone, and Maya's confirmation stopped it"
       }
     ]
   },
@@ -255,29 +258,108 @@
     {
       "file": "cp-intent",
       "after": "rung3",
-      "caption": "In the Control Plane console, the Transfer intent defines the screen Maya confirms",
+      "caption": "In the Control Plane console, the Transfer intent defines what Maya confirms. She can only lower the amount",
       "loc": "ThunderID · Control Plane console",
-      "from": "c-1+0.1",
-      "to": "c-1+4.6",
+      "from": "c-2+0.1",
+      "to": "c-1+2.8",
       "keys": [
         {
-          "at": "c-1+0.1",
+          "at": "c-2+0.1",
           "region": [
             0.234,
             0.07,
             0.43,
             0.575
           ]
+        },
+        {
+          "at": "c-1+0.15",
+          "region": [
+            0.665,
+            0.355,
+            0.3,
+            0.6
+          ]
         }
       ],
       "boxes": [
         {
-          "from": "c-1+0.9",
+          "from": "c-2+0.8",
+          "to": "c-1",
           "rect": [
             0.316,
             0.372,
             0.26,
             0.064
+          ]
+        },
+        {
+          "from": "c-1+0.8",
+          "rect": [
+            0.672,
+            0.8,
+            0.285,
+            0.11
+          ]
+        }
+      ]
+    }
+  ],
+  "approval_lead": "passkey",
+  "stills": [
+    {
+      "image": "shots/bank-step2.png",
+      "after": "rung2-act",
+      "dur": 4.8,
+      "caption": "Every check passed, and the amount was still wrong",
+      "loc": "Harbor Bank · server screen",
+      "keys": [
+        {
+          "t": 0,
+          "region": [
+            0.0,
+            0.0,
+            1.0,
+            0.66
+          ]
+        },
+        {
+          "t": 1.0,
+          "region": [
+            0.024,
+            0.475,
+            0.48,
+            0.26
+          ],
+          "ease": 0.7
+        }
+      ],
+      "boxes": [
+        {
+          "from": 1.9,
+          "rect": [
+            0.03,
+            0.503,
+            0.465,
+            0.108
+          ]
+        }
+      ]
+    },
+    {
+      "image": "shots/bank-step3-pill.png",
+      "after": "rung3-add",
+      "dur": 2.8,
+      "caption": "After the reload, the bank also checks for Maya's confirmation",
+      "loc": "Harbor Bank · server screen",
+      "keys": [
+        {
+          "t": 0,
+          "region": [
+            0.5,
+            0.0,
+            0.495,
+            0.1
           ]
         }
       ]

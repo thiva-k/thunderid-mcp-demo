@@ -91,7 +91,8 @@ class ApproveEachTransfer(Middleware):
                  "to_account": str(args["to_account"]), "amount": int(amount) if amount.is_integer() else amount}
         if asked["amount"] <= 0 or not bank.exists(asked["to_account"]):
             raise ToolError("That transfer isn't valid.")
-        approved = await security.approve_in_browser(context.fastmcp_context, asked)   # Maya confirms, lowers or denies
+        approved = await security.approve_in_browser(        # Maya confirms, lowers or denies,
+            context.fastmcp_context, asked, sign_in="phr")   # signed in with her passkey, just now
         if approved is None:
             raise ToolError("Maya did not approve this transfer.")
         args["amount"] = approved["amount"]                          # she may have lowered it

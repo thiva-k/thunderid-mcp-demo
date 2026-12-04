@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from contextvars import ContextVar
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -128,17 +129,44 @@ def record(kind: str, what: str, why: str = "", by: str | None = None) -> None:
         f.write(json.dumps({"t": time.time(), "kind": kind, "what": what, "why": why, "who": by}) + "\n")
 
 
+_passed: ContextVar[list[str] | None] = ContextVar("passed", default=None)
+
+
+def passed(check: str) -> None:
+    """A check that ran inside this tool call and passed, shown on its ALLOW line."""
+    checks = _passed.get()
+    if checks is not None:
+        checks.append(check)
+
+
+def checks_passed(name: str, args: dict, extra: list[str]) -> str:
+    """The checks an allowed call got through: ✓ token for this server · ✓ scope transfer · ✓ Maya's account."""
+    token = get_access_token()
+    marks = ["token for this server"]
+    if name in token.scopes:
+        marks.append(f"scope {name}")
+    account = args.get("account_no") or args.get("from_account")
+    owner = ACCOUNTS.get(account, {}).get("customer")
+    if account and owner and owner_of(account) == (token.claims or {}).get("sub"):
+        marks.append(f"{CUSTOMERS[owner]['name'].split()[0]}'s account")
+    return " · ".join(f"✓ {m}" for m in marks + extra)
+
+
 class DecisionLog(Middleware):
     """Record ALLOW or DENY for every tool call, with who made it and why."""
 
     async def on_call_tool(self, context, call_next):
         name, args = context.message.name, context.message.arguments or {}
+        checks = []
+        reset = _passed.set(checks)
         try:
             result = await call_next(context)
         except Exception as exc:
             record("DENY", call_text(name, args), why=str(exc))
             raise
-        record("ALLOW", call_text(name, args))  # after any approval changed the amount
+        finally:
+            _passed.reset(reset)
+        record("ALLOW", call_text(name, args), why=checks_passed(name, args, checks))  # after any lowered amount
         return result
 
 
@@ -147,14 +175,14 @@ if STATE.exists():
 save_accounts()
 
 
-ACT_TITLES = {1: "Act 1 · Open", 2: "Act 2 · Sign-in", 3: "Act 3 · Scopes", 4: "Act 4 · Approval"}
+CHECK_TITLES = {3: "Checking token · scope · owner", 4: "Checking token · scope · owner · confirmation"}
 
 
 def announce_act() -> None:
-    """Tell the bank screen which act server.py is on now, from the block headers it holds."""
+    """Tell the bank screen which checks server.py runs now, from its "── Check N" block headers."""
     source = (Path(__file__).resolve().parent / "server.py")
-    acts = [int(n) for n in re.findall(r"── Act (\d)", source.read_text())] if source.exists() else []
-    title = ACT_TITLES[max(acts, default=1)]
+    checks = [int(n) for n in re.findall(r"── Check (\d)", source.read_text())] if source.exists() else []
+    title = CHECK_TITLES.get(max(checks, default=3), CHECK_TITLES[3])
     events = SCREEN / "events.jsonl"
     last = [json.loads(l) for l in events.read_text().splitlines() if '"ACT"' in l][-1:] if events.exists() else []
     if not last or last[0]["what"] != title:

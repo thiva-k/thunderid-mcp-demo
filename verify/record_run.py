@@ -3,11 +3,14 @@ console (video), the curl 401 (text), and stills of the key screens. Writes reco
 recording/tools/render.py turns into clips.
 
 Start from a prepared stage:  ./demo prepare && ./demo up   then:  verify/.venv/bin/python verify/record_run.py
-Each segment carries a "beat" (rung1-read, rung2-act, restart, rung3-confirm-approve, rung3-confirm-deny,
-rung4-revoke) so the deck can use one clip per live slide; "restart" is cut in the edit. Console peeks (stills and
-short clips) go to recording/run/peeks/.
+Each segment carries a "beat" (rung1-read, rung2-act, rung3-add, restart, rung3-confirm-approve, rung3-confirm-deny,
+closing-audit) so the deck can use one clip per live slide; "restart" is cut in the edit. Console peeks (stills and
+short clips) go to recording/run/peeks/. Maya's passkey on the approval page is the self-check's virtual passkey
+(thunderid/selfcheck-passkey.json, registered by ./demo prepare) on a virtual authenticator standing in for Touch ID.
 """
+import base64
 import fcntl
+import hashlib
 import json
 import os
 import pty
@@ -180,7 +183,7 @@ class Claude:
         self.segments(t0, caption)
         say("/mcp authenticate\n" + self.tail(mark))
 
-    def ask(self, text, caption, step_up_grant=None, approval=None, hold=0.0):
+    def ask(self, text, caption, step_up_grant=None, approval=None):
         t0, mark = now(), len(self.buf)
         OPENED.unlink(missing_ok=True)
         self.typed(text)
@@ -226,43 +229,11 @@ class Claude:
                 raise SystemExit("Claude Code did not open the confirmation page\n" + self.tail(mark, 12))
             browser_approve(url, approval)
         self.idle(min_s=4, idle_s=4.5)
-        self.pump(1.5 + hold)
+        self.pump(1.5)
         self.segments(t0, caption)
         reply = self.plain(self.buf[mark:])
         say(f"Claude › {text}\n{self.tail(mark)}")
         return reply
-
-    def reauth_refused(self, caption):
-        """/mcp › harbor › Authenticate after the suspend: ThunderID refuses Maya's agent."""
-        t0, mark = now(), len(self.buf)
-        OPENED.unlink(missing_ok=True)
-        self.typed("/mcp", delay=0.03)
-        self.key("\r")          # Enter right away, so the slash-command list shows for the shortest time
-        self.pump(2.5)
-        self.key("\r")          # harbor
-        self.pump(2.5)
-        detail = self.flat(mark, 1500)
-        opts = sorted([n for n in ("Authenticate", "Reconnect", "Viewtools", "Disable") if re.search(
-            r"(?<!-)" + n if n == "Authenticate" else n, detail)], key=detail.find)
-        target = "Authenticate" if "Authenticate" in opts else ("Reconnect" if "Reconnect" in opts else None)
-        if target is None:
-            raise SystemExit(f"harbor menu: {opts}\n{self.tail(mark, 12)}")
-        for _ in range(opts.index(target)):
-            self.key("\x1b[B")
-            self.pump(0.4)
-        self.pump(0.8)
-        self.key("\r")
-        url = self.wait_opened("53682", seconds=30)
-        if url:
-            browser_refused(url)
-        self.pump(3)
-        for _ in range(3):
-            if re.search(r"MCPserver|Viewtools|Authenticate", self.flat(len(self.buf) - 800)):
-                self.key("\x1b")
-                self.pump(1.2)
-        self.pump(4)            # hold the end
-        self.segments(t0, caption)
-        say("/mcp after suspend\n" + self.tail(mark))
 
     def exit(self, record=True, caption=""):
         t0 = now()
@@ -280,8 +251,28 @@ class Claude:
 
 
 # ---------- browser pages (video) ----------
+def spki_hash() -> str:
+    """ThunderID's certificate's key hash: Chromium treats that certificate as valid, which passkeys require."""
+    cert = str(DEMO / "thunderid" / "thunderid.cert")
+    pub = subprocess.run(["openssl", "x509", "-in", cert, "-pubkey", "-noout"], capture_output=True, check=True).stdout
+    der = subprocess.run(["openssl", "pkey", "-pubin", "-outform", "der"], input=pub, capture_output=True,
+                         check=True).stdout
+    return base64.b64encode(hashlib.sha256(der).digest()).decode()
+
+
+def add_passkey(page):
+    """A virtual platform authenticator with user verification (Touch ID's stand-in) holding Maya's passkey."""
+    credential = json.loads((DEMO / "thunderid" / "selfcheck-passkey.json").read_text())
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("WebAuthn.enable", {"enableUI": False})
+    authenticator = cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
+        "protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
+        "isUserVerified": True, "automaticPresenceSimulation": True}})["authenticatorId"]
+    cdp.send("WebAuthn.addCredential", {"authenticatorId": authenticator, "credential": credential})
+
+
 def new_context(p, sub):
-    b = p.chromium.launch()
+    b = p.chromium.launch(args=[f"--ignore-certificate-errors-spki-list={spki_hash()}"])
     ctx = b.new_context(ignore_https_errors=True, viewport=VIEW, record_video_dir=str(OUT / sub),
                         record_video_size=VIEW, color_scheme="dark")
     return b, ctx
@@ -337,11 +328,17 @@ def browser_approve(url, mode):
     with sync_playwright() as p:
         b, ctx = new_context(p, "approval")
         page = ctx.new_page()
+        add_passkey(page)
         start = now()
         page.goto(url)
-        page.wait_for_timeout(1200)
-        if page.locator("input#password").count():
-            type_sign_in(page)
+        use_passkey = page.get_by_role("button", name="Use passkey")
+        use_passkey.wait_for(timeout=30000)
+        page.wait_for_timeout(1500)
+        if not (OUT / "shots" / "approval-passkey.png").exists():
+            page.screenshot(path=str(OUT / "shots" / "approval-passkey.png"))
+        use_passkey.hover()
+        page.wait_for_timeout(700)
+        use_passkey.click()   # the virtual authenticator answers as Touch ID would
         page.get_by_role("button", name="Deny").wait_for(timeout=30000)
         page.wait_for_timeout(2500)
         page.screenshot(path=str(OUT / "shots" / f"approval-{mode}.png"))
@@ -360,113 +357,6 @@ def browser_approve(url, mode):
         "Maya denies it on ThunderID's page"
     CLIPS.append({"kind": "approval", "start": start, "end": now(), "video": path, "caption": what})
     say(f"browser: {what} → {body}")
-
-
-def browser_refused(url):
-    with sync_playwright() as p:
-        b, ctx = new_context(p, "signin")
-        page = ctx.new_page()
-        start = now()
-        page.goto(url)
-        page.wait_for_timeout(4000)   # hold the refusal
-        page.screenshot(path=str(OUT / "shots" / "signin-refused.png"))
-        body = re.sub(r"\s+", " ", page.inner_text("body"))[:120]
-        page.wait_for_timeout(1000)
-        path = str(page.video.path())
-        ctx.close()
-        b.close()
-    CLIPS.append({"kind": "signin", "start": start, "end": now(), "video": path,
-                  "caption": "ThunderID refuses to sign Maya's agent in again: it is suspended"})
-    say(f"browser: sign-in refused → {body}")
-
-
-def console_suspend(agent_id):
-    """Data Plane console as the bank's service desk: suspend Maya's agent (login trimmed from the clip)."""
-    with sync_playwright() as p:
-        b, ctx = new_context(p, "console")
-        page = ctx.new_page()
-        page.set_default_timeout(20000)
-        started = time.time()
-        page.goto(f"{DP}/console")
-        page.locator("input[name=username]").wait_for(timeout=30000)
-        page.locator("input[name=username]").fill(DESK[0])
-        page.locator("input#password").fill(DESK[1])
-        page.locator("input#password").press("Enter")
-        page.wait_for_url(re.compile(r"/console/[a-z]+"), timeout=30000)
-        page.goto(f"{DP}/console/agents")
-        page.wait_for_load_state("networkidle")
-        trim = round(time.time() - started, 2)
-        page.wait_for_timeout(1500)
-        tab = page.get_by_role("tab", name=re.compile("Personal agents"))
-        if tab.count():
-            tab.hover()
-            page.wait_for_timeout(600)
-            tab.click()
-            page.wait_for_timeout(1500)
-        row = page.get_by_text(AGENT_NAME, exact=True).first
-        if row.count():
-            row.hover()
-            page.wait_for_timeout(600)
-            row.click()
-        else:
-            page.goto(f"{DP}/console/agents/{agent_id}")
-        page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(1800)
-        actions = page.get_by_role("button", name="Actions")
-        actions.hover()
-        page.wait_for_timeout(700)
-        actions.click()
-        page.wait_for_timeout(900)
-        page.get_by_role("menuitem", name=re.compile(r"^Suspend\b")).click()
-        page.wait_for_timeout(1200)
-        dialog = page.get_by_role("dialog")
-        note = dialog.get_by_role("textbox")
-        if note.count():
-            note.first.press_sequentially("Access revoked at the customer's request", delay=70)
-            page.wait_for_timeout(800)
-        confirm = dialog.get_by_role("button", name=re.compile(r"^Suspend"))
-        confirm.hover()
-        page.wait_for_timeout(700)
-        confirm.click()
-        dialog.wait_for(state="hidden")
-        page.wait_for_timeout(3000)
-        page.screenshot(path=str(OUT / "shots" / "suspended.png"))
-        path = str(page.video.path())
-        ctx.close()
-        b.close()
-    seg("console", "The bank revokes Maya's agent in the ThunderID console", video=path, trim=trim)
-    say("console: Maya's agent suspended")
-
-
-def cli_login_refused():
-    """After the suspend: `claude mcp login harbor` again; ThunderID refuses to sign the suspended agent in."""
-    seg("shell", "", window="Claude terminal", cmd="claude mcp login harbor", out="")
-    OPENED.unlink(missing_ok=True)
-    login = Claude.__new__(Claude)
-    env = {k: v for k, v in os.environ.items()
-           if not (k.startswith("CLAUDE_CODE") or k in ("CLAUDECODE", "NODE_EXTRA_CA_CERTS", "MCP_OAUTH_CALLBACK_PORT"))}
-    env.update(BROWSER=str(OUT / "browser.sh"), TERM="xterm-256color", COLUMNS=str(COLS), LINES=str(ROWS))
-    login.pid, login.fd = pty.fork()
-    if login.pid == 0:
-        os.chdir(DEMO / "maya")
-        os.execvpe("claude", ["claude", "mcp", "login", "harbor"], env)
-    fcntl.ioctl(login.fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
-    login.buf, login.last = b"", time.time()
-    t0 = now()
-    url = login.wait_opened("53682", seconds=30)
-    login.pump(1.5)
-    seg("claude", "Maya's agent tries to sign in again", t0=t0, t1=now(), fresh=True)
-    if url:
-        browser_refused(url)
-        for clip in CLIPS:
-            seg("clip", clip["caption"], kind=clip["kind"], video=clip["video"])
-        CLIPS.clear()
-    say("claude mcp login harbor (after suspend)\n" + login.tail(0, 4))
-    try:
-        os.kill(login.pid, 9)
-        os.waitpid(login.pid, 0)
-    except OSError:
-        pass
 
 
 def cli_login(grant):
@@ -582,13 +472,25 @@ def add_step3():
     say("server.py: step 3 saved, server reloaded")
 
 
+def bank_still(name, wait=2.5):
+    """A still of the bank screen (http://localhost:8001): balances, the check pill and the decision lines."""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page(viewport=VIEW, color_scheme="dark")
+        page.goto("http://localhost:8001/")
+        page.wait_for_timeout(int(wait * 1000))   # the screen polls the bank's state
+        page.screenshot(path=str(OUT / "shots" / f"{name}.png"))
+        text = re.sub(r"\s+", " ", page.inner_text("body"))[:240]
+        b.close()
+    say(f"bank screen {name}: {text}")
+
+
 def balance(no):
     rows = json.loads((DEMO / "screen" / "accounts.json").read_text())
     return round(next(r["balance"] for r in rows if r["no"] == no), 2)
 
 
 # ================= the beats =================
-agent = dict(l.split("=", 1) for l in (DEMO / "thunderid" / "maya-agent.env").read_text().split() if "=" in l)
 start_balance = balance("4821")
 retries = []
 TX60 = "Transfer $60 from my account 4821 to Jake's account 2231."
@@ -616,6 +518,7 @@ try:
     seg("shell", "", window="Claude terminal", cmd="claude", out="")
     claude = Claude()
     claude.ask("Show my account 4821.", "Maya's agent reads her balance, acting for her")
+    bank_still("bank-step1")
 
     BEAT = "rung2-act"
     claude.ask(TX60, "A transfer needs the transfer scope: 403, Claude Code steps up, and the $60 goes through",
@@ -623,9 +526,11 @@ try:
     claude.ask("Transfer $600 from my account 4821 to Jake's account 2231.",
                "Maya meant $60 and typed $600: the scope lets that through too")
     after_step2 = balance("4821")
+    bank_still("bank-step2")
 
     BEAT = "rung3-add"
     add_step3()
+    bank_still("bank-step3-pill")
     BEAT = "restart"
     claude.exit(caption="")
     shell("claude --continue", "", "Claude terminal", "")
@@ -637,14 +542,13 @@ try:
     BEAT = "rung3-confirm-deny"
     claude.ask("Transfer $600 from my account 4821 to Jake's account 2231.", "Maya denies a transfer she didn't mean",
                approval="deny")
+    bank_still("bank-step3")
 
-    BEAT = "rung4-revoke"
-    console_suspend(agent.get("AGENT_ID", ""))
-    claude.ask("Show my account 4821.", "Her agent's access is revoked: the next call fails", hold=4.0)
-    BEAT = "restart"   # cut in the edit
+    BEAT = "closing-audit"
     claude.exit(caption="")
-    BEAT = "rung4-revoke"
-    cli_login_refused()
+    audit = subprocess.run(["./demo", "audit"], cwd=DEMO, capture_output=True, text=True).stdout.strip()
+    shell("./demo audit", audit, "Backstage terminal",
+          "The audit trail: ThunderID's events beside Harbor Bank's decisions")
 finally:
     (OUT / "storyboard.json").write_text(json.dumps({"cols": COLS, "rows": ROWS, "segments": BOARD}, indent=1, default=str))
     end_balance = balance("4821")

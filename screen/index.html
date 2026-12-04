@@ -32,13 +32,13 @@
   .w { font-family: "JetBrains Mono", Menlo, monospace; font-size: 19px; }
   .y { grid-column: 2; font-size: 16px; color: var(--dim); }
   .why { grid-column: 2; font-size: 17px; }
-  .DENY .why, .BLOCK .why { color: var(--deny); } .WAIT .why { color: var(--wait); }
+  .ALLOW .why { color: var(--allow); } .DENY .why, .BLOCK .why { color: var(--deny); } .WAIT .why { color: var(--wait); }
   .actline { text-align: center; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--cyan); padding: 6px 0; }
   .empty { color: var(--dim); font-size: 18px; }
 </style>
 </head>
 <body>
-<header><h1>Harbor Bank</h1><p id="act">Act 1 · Open</p></header>
+<header><h1>Harbor Bank</h1><p id="act">Checking token · scope · owner</p></header>
 <section><h2>Accounts</h2><table id="accounts"></table></section>
 <section><h2>Server decisions</h2><div id="events"><p class="empty">No calls yet.</p></div></section>
 <script>

@@ -43,7 +43,8 @@ CONSENT_MORE = [0.535, 0.20, 0.33, 0.58]  # consent card with more permissions (
 APPROVAL = [0.535, 0.185, 0.33, 0.635]    # Harbor Bank's approval card ("Confirm this transfer")
 AUTH_OK = [0.25, 0.30, 0.50, 0.30]        # Claude Code's "Authentication successful" page, centred
 BANK_RESULT = [0.01, 0.025, 0.44, 0.14]   # Harbor Bank's result page message (top left)
-REFUSED = [0.30, 0.70, 0.40, 0.15]        # ThunderID's "Oops, that didn't work" message
+REFUSED = [0.30, 0.70, 0.40, 0.15]
+PASSKEY = [0.46, 0.17, 0.48, 0.40]        # ThunderID's "Confirm it's you" passkey card        # ThunderID's "Oops, that didn't work" message
 AGENT = [0.20, 0.08, 0.78, 0.60]          # console: agent header, Actions, Access mode card
 DIALOG = [0.30, 0.27, 0.40, 0.46]         # console: Suspend agent dialog
 SUSPENDED = [0.205, 0.125, 0.76, 0.65]    # console: Suspended banner, agent header and Access mode card
@@ -52,11 +53,12 @@ BANNER = [0.215, 0.14, 0.743, 0.112]
 DEFAULT_HL = {   # (rung, segment type) -> the line to box in the terminal
     ("rung1", "shell"): r"HTTP/1\.1 401|authorization_servers",
     ("rung1", "claude"): r"Authenticated with|Everyday account",
-    ("rung2", "claude"): r"needs additional permissions",
-    ("rung3", "claude"): r"needs your approval|I sent|didn't complete",
+    ("rung2", "claude"): r"needs additional permissions|I sent",
+    ("rung3", "claude"): r"needs your approval|I sent|didn't (complete|make)",
     ("rung4", "claude"): r"sign ?in again",
+    ("closing", "shell"): r"ALLOW .*\$600|DENY .*\$600",
 }
-LOC = {"Stranger": "No-token client", "No-token client": "No-token client", "Claude terminal": "Maya's terminal", "claude": "Maya's terminal · Claude Code",
+LOC = {"Stranger": "No-token client", "No-token client": "No-token client", "Backstage terminal": "Audit trail", "Claude terminal": "Maya's terminal", "claude": "Maya's terminal · Claude Code",
        "signin": "Browser · ThunderID", "approval": "Browser · ThunderID", "console": "ThunderID · Data Plane console",
        **EDIT.get("locations", {})}
 
@@ -252,14 +254,21 @@ def plan_browser(seg, first):
         return pieces, [{"t": 0, "region": REFUSED}], [], [[0, LOC[seg["kind"]]]], {}
     tr = tr or min(end, tc + 5)
     hold_end = min(tr, tc + (4.5 if approval else 4.0))
-    pieces = ([(trim + 0.4, tc, 1.6)] if first and not approval else [(tc - 0.05, tc, 1.0)]) + [(tc, hold_end, 1.0)]
+    lead = EDIT.get("approval_lead") if approval else None
+    if lead == "passkey":     # ThunderID's "Confirm it's you" page comes before the transfer card
+        pieces = [(max(trim + 0.6, tc - 1.6), tc, 1.0), (tc, hold_end, 1.0)]
+    else:
+        pieces = [(trim + 0.4, tc, 1.6), (tc, hold_end, 1.0)] if first and not approval else [(tc + 0.1, hold_end, 1.0)]
     if hold_end < tr - 0.2:
         pieces.append((hold_end, tr, max(1.0, (tr - hold_end) / 0.4)))
-    pieces.append((tr, min(end, tr + 0.9), 1.0))
+    settle = 0.0 if approval else 0.5   # Claude Code's page draws its check mark first
+    pieces.append((tr + settle, min(end, tr + settle + 0.9), 1.0))
     src, to_out = build_frames(pieces)
     card = APPROVAL if approval else (CONSENT if first else CONSENT_MORE)
     o_c, o_r = to_out(tc), to_out(tr)
-    if first:   # one of the few zooms: from the wider view into the card as it appears
+    if lead == "passkey":
+        keys = [{"t": 0, "region": PASSKEY}, {"t": o_c + 0.05, "region": card, "ease": 0.5}]
+    elif first:   # one of the few zooms: from the wider view into the card as it appears
         keys = [{"t": 0, "region": WIDE}, {"t": o_c + (0.5 if approval else 0.15), "region": card, "ease": 0.7}]
     else:
         keys = [{"t": 0, "region": card}]
@@ -318,7 +327,8 @@ def plan_peek(seg):
     keys = [{"t": max(0.0, to_out(anchor(k["at"], c, end))), "region": k["region"], **({"ease": k["ease"]} if k.get("ease") else {})}
             for k in seg["keys"]]
     keys[0]["t"] = 0
-    boxes = [{"t0": to_out(anchor(x["from"], c, end)), "t1": 1e9, "rect": x["rect"]} for x in seg.get("boxes", [])]
+    boxes = [{"t0": to_out(anchor(x["from"], c, end)), "t1": to_out(anchor(x["to"], c, end)) if x.get("to") else 1e9,
+              "rect": x["rect"]} for x in seg.get("boxes", [])]
     return pieces, keys, boxes, [[0, seg.get("loc", LOC["console"])]], {"src": src}
 
 
@@ -351,6 +361,8 @@ for n, seg in enumerate(segs):
     if seg["type"] == "claude":
         seg = {**seg, "i0": first_at_or_after(seg["t0"]), "i1": first_at_or_after(seg["t1"])}
         seg["fresh_at"] = seg["i0"]
+        if not any(not is_hidden(cast[k][0]) and len(squash(plain(cast[k][2]))) > 3 for k in range(seg["i0"], seg["i1"])):
+            cut = True
         if pending_prompt == "startup":
             kb = next((k for k in range(seg["i0"], seg["i1"]) if "ClaudeCodev" in squash(plain(cast[k][2]))), None)
             if kb is not None:
@@ -390,10 +402,23 @@ def plan(seg):
         t_type = min(0.6, max(0.05, len(seg["cmd"]) / 300))
         hl = seg.get("highlight", DEFAULT_HL.get((rung(beat), "shell")))
         out_at = 0.25 + t_type + 0.25
-        dur = out_at + (2.6 if hl and seg.get("out") and re.search(hl, seg["out"], re.I) else 1.6)
-        draw = {"cmd": seg["cmd"], "out": seg.get("out", ""), "typeDur": t_type, "outAt": out_at, "hl": hl, "hlAt": out_at + 0.2}
+        out_lines = seg.get("out", "").split("\n") if seg.get("out") else []
+        line_step = min(0.14, 2.8 / len(out_lines)) if len(out_lines) > 14 else 0
+        shown_at = out_at + line_step * len(out_lines)
+        hl_line = next((k for k, l in enumerate(out_lines) if hl and re.search(hl, l, re.I)), None)
+        hl_at = out_at + 0.2 + (line_step * hl_line if hl_line is not None else 0)
+        hold = 2.6 if hl_line is not None else 1.6
+        if len(out_lines) > 14:
+            hold = max(hold, min(6.0, 2.0 + 0.2 * len(out_lines)))   # a long printout needs time to read
+        dur = shown_at + hold
+        draw = {"cmd": seg["cmd"], "out": seg.get("out", ""), "typeDur": t_type, "outAt": out_at, "lineStep": line_step,
+                "hl": hl, "hlAt": hl_at}
         while script and "shell" in script[0] and re.search(script[0]["shell"], seg["cmd"]):
-            caps.append([0.0, script.pop(0)["text"]])
+            line = script.pop(0)
+            k = next((n for n, l in enumerate(out_lines) if line.get("line") and re.search(line["line"], l)), None)
+            t = out_at + (line_step * k + 0.3 if k is not None else 0) if line.get("line") else 0.0
+            caps.append([t, line["text"]])
+            dur = max(dur, t + 2.8)
         locs = [[0, LOC.get(seg.get("window"), seg.get("window") or "Terminal")]]
     elif seg["type"] == "claude":
         clocks, last = pace(seg["i0"], seg["i1"], seg["t0"])
@@ -421,6 +446,17 @@ def plan(seg):
         locs = [[0, f"Editor · {draw['name']}"]]
     else:
         idx = seg["_i"]
+        if seg.get("still"):
+            out = WORK / f"m{idx:03d}"; out.mkdir()
+            ffmpeg("-i", str(seg["image"]), "-q:v", "2", str(out / "00001.jpg"))
+            n = int(round(seg.get("dur", 4.0) * FPS))
+            w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                            "stream=width,height", "-of", "csv=p=0", str(out / "00001.jpg")],
+                                           capture_output=True, text=True).stdout.strip().split(","))
+            keys = [{"t": k.get("t", 0), "region": k["region"], **({"ease": k["ease"]} if k.get("ease") else {})} for k in seg["keys"]]
+            boxes = [{"t0": x["from"], "t1": x.get("to", 1e9), "rect": x["rect"]} for x in seg.get("boxes", [])]
+            draw = {"type": "media", "keys": keys, "boxes": boxes, "dir": out.as_uri(), "frames": [1] * n, "w": w, "h": h}
+            return n / FPS, [[0.0, seg["caption"]]], [[0, seg.get("loc", "Harbor Bank")]], draw
         if seg.get("peek"):
             pieces, keys, boxes, locs, info = plan_peek(seg)
         elif seg["type"] == "console":
@@ -434,7 +470,8 @@ def plan(seg):
             caps.append([0.0, seg["caption"]])
         while not seg.get("peek") and script and "clip" in script[0] and script[0]["clip"] == (seg.get("kind") or seg["type"]):
             line = script.pop(0)
-            caps.append([info.get("result", dur) if line.get("phase") == "result" else 0.0, line["text"]])
+            phase = line.get("phase")
+            caps.append([info.get(phase, dur) if phase in ("result", "card") else 0.0, line["text"]])
         draw["type"] = "media"
     return dur, caps, locs, draw
 
@@ -465,7 +502,8 @@ def plan_editor(seg):
     t_add = 1.9
     t_toast = t_add + len(added) * step + 0.7
     dur = max(8.0, min(10.0, t_toast + 2.8))
-    name = seg.get("path") or Path(str(seg.get("after") or "server.py")).name
+    after_ref = str(seg.get("after") or "")
+    name = seg.get("path") or (Path(after_ref).name if after_ref and "\n" not in after_ref else "server.py")
     if re.fullmatch(r"step\d+\.py", name):
         name = "server.py"      # the demo's staged copies are one file to the viewer
     return {"before": before, "after": after, "p": p, "s": s, "added": added, "marker": marker, "step": step,
@@ -487,6 +525,11 @@ def peeks_after(ch):
     return out
 
 
+def stills_after(beat):
+    return [{**st, "type": "console", "still": True, "beat": beat, "image": str(RUN / st["image"])}
+            for st in EDIT.get("stills", []) if st["after"] == beat and (RUN / st["image"]).exists()]
+
+
 # final running order: intro, per step a title card, its segments, its peeks; an end card
 timeline = []
 if EDIT.get("intro"):
@@ -504,6 +547,10 @@ if current:
     timeline += peeks_after(current)
 if EDIT.get("outro"):
     timeline.append({"type": "card", "dur": 3.0, "label": "", **EDIT["outro"]})
+for beat in {st["after"] for st in EDIT.get("stills", [])}:   # stills go right after the beat's last shown segment
+    last = max((k for k, sg in enumerate(timeline) if sg.get("beat") == beat and not sg.get("skip") and not sg.get("peek")), default=None)
+    if last is not None:
+        timeline[last + 1:last + 1] = stills_after(beat)
 for i, seg in enumerate(timeline):
     seg["_i"] = i
 
@@ -519,6 +566,14 @@ for i, seg in enumerate(timeline):
     dur, caps, locs, draw = plan(seg)
     ch = CHAPTER_OF.get(seg.get("beat"))
     plans[i] = {"type": seg["type"], **draw, "dur": dur, "caps": caps, "locs": locs, "chip": ch["chip"] if ch else None}
+# the terminal shot right after a browser clip shows the outcome: long enough to read, its line boxed
+order_idx = sorted(plans)
+for a, b2 in zip(order_idx, order_idx[1:]):
+    pa, pb = plans[a], plans[b2]
+    if pa["type"] == "media" and pb["type"] == "claude" and timeline[a].get("beat") == timeline[b2].get("beat"):
+        pb["dur"] = max(pb["dur"], 2.4)
+        if pb.get("hlAt") is None and pb.get("hl"):
+            pb["hlAt"] = 0.3
 for beat, rest in SCRIPT.items():
     if rest:
         print(f"warning: captions never shown for {beat}: {[r['text'] for r in rest]}", flush=True)

@@ -42,6 +42,8 @@
            word-break:break-all; color:#E6EDF7; }
   .shell .line { display:block; }
   .prompt { color:#52D07A; } .out { color:#C9D3EA; }
+  .shell .ok { color:#52D07A; font-weight:700; } .shell .no { color:#FF7A6B; font-weight:700; }
+  .shell .wait { color:#F5C24B; font-weight:700; } .shell .ts { color:#7F8BAA; }
   .code { font-family:var(--mono); font-size:26px; line-height:38px; padding:16px 0; white-space:pre; color:#DCE4F5; }
   .ln { display:flex; position:relative; height:38px; } .ln .no { width:84px; text-align:right; padding-right:22px; color:#4A5785; flex:none; }
   .ln .g { width:30px; color:#52D07A; flex:none; font-weight:700; }
@@ -162,21 +164,39 @@ const R = {
   },
   shell(seg) {
     $("content").innerHTML = panelHtml(`<div class="shell" id="shellbody"></div>`);
+    const longest = Math.max(seg.cmd.length + 2, ...(seg.out || "").split("\n").map(l => l.length));
+    const fs = Math.min(28, Math.floor(1680 / (longest * 0.6)));   // never wrap a line of output
+    $("shellbody").style.fontSize = fs + "px";
+    $("shellbody").style.lineHeight = Math.round(fs * (seg.lineStep ? 1.45 : 1.32)) + "px";   // a long printout gets air between lines
     const re = seg.hl ? new RegExp(seg.hl, "i") : null;
     const lines = (seg.out || "").split("\n");
-    let hl = null;
+    let hl = null, top = 0;
     return { frame(t) {
       const n = Math.max(0, Math.min(seg.cmd.length, Math.ceil((t - 0.25) / seg.typeDur * seg.cmd.length)));
       let body = `<span class="line"><span class="prompt">$ </span>${esc(seg.cmd.slice(0, n))}</span>`;
-      if (t >= seg.outAt && seg.out) body += lines.map(l => `<span class="line out">${esc(l) || " "}</span>`).join("");
+      // long output appears line by line, like a program printing; short output all at once
+      const shown = t < seg.outAt ? 0 : seg.lineStep ? Math.min(lines.length, Math.floor((t - seg.outAt) / seg.lineStep) + 1) : lines.length;
+      const paint = (l) => esc(l).replace(/\b(ALLOW)\b/g, '<span class="ok">$1</span>').replace(/\b(DENY)\b/g, '<span class="no">$1</span>')
+        .replace(/\b(WAIT)\b/g, '<span class="wait">$1</span>').replace(/✓/g, '<span class="ok">✓</span>')
+        .replace(/^(\d\d:\d\d:\d\d)/, '<span class="ts">$1</span>');
+      if (seg.out) body += lines.slice(0, shown).map(l => `<span class="line out">${paint(l) || " "}</span>`).join("");
       if ($("shellbody").innerHTML !== body) $("shellbody").innerHTML = body;
-      const row = re ? [...$("shellbody").querySelectorAll(".line")].find(r => re.test(r.textContent)) : null;
-      if (row && seg.hlAt != null && t >= seg.hlAt) {
-        hl = hl || box($("pan"), "hl-box");
-        hl.style.left = "12px"; hl.style.width = ($("pan").offsetWidth - 24) + "px";
-        hl.style.top = (row.offsetTop - 2) + "px"; hl.style.height = (row.offsetHeight + 4) + "px";
-        hl.style.opacity = ease((t - seg.hlAt) / 0.5).toFixed(3);
-      }
+      const rows = [...$("shellbody").querySelectorAll(".line")];
+      $("pan").querySelectorAll(".hl-box").forEach(el => el.remove());
+      if (re && seg.hlAt != null) rows.forEach((row, k) => {
+        if (!re.test(row.textContent)) return;
+        const since = t - Math.max(seg.hlAt, seg.outAt + (k - 1) * (seg.lineStep || 0) + 0.2);
+        if (since < 0) return;
+        const b = box($("pan"), "hl-box");
+        b.style.left = "12px"; b.style.width = ($("pan").offsetWidth - 24) + "px";
+        b.style.top = (row.offsetTop - 2) + "px"; b.style.height = (row.offsetHeight + 4) + "px";
+        b.style.opacity = ease(since / 0.5).toFixed(3);
+      });
+      // camera: keep the newest line in view
+      const last = rows[rows.length - 1], viewH = $("view").offsetHeight;
+      const want = last ? Math.max(0, last.offsetTop + last.offsetHeight + 18 - viewH) : 0;
+      top += (want - top) * 0.4;
+      $("pan").style.transform = `translateY(${(-top).toFixed(1)}px)`;
     } };
   },
   claude(seg) {
