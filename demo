@@ -10,7 +10,7 @@
 #                     ("./demo passkey again" adds another)
 #   ./demo step N     put server.py on step 2 (no confirmation yet) or step 3 (finished); rescue if live typing goes wrong
 #   ./demo check      preflight: is everything ready for the first beat?
-#   ./demo restore    between run-throughs: balances back, Maya's agent active, Claude signs in fresh (~10 s)
+#   ./demo restore    between run-throughs: balances back, Maya's agent active, consent cleared, Claude signs in fresh
 #   ./demo audit      the closing: this run's audit trail, ThunderID's events beside Harbor Bank's decisions
 #   ./demo suspend    try suspension yourself: suspend Maya's agent (./demo restore brings it back)
 #   ./demo down       stop the server, the bank screen and ThunderID

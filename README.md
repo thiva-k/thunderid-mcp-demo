@@ -108,8 +108,7 @@ Rescue: `./demo step 3` puts the finished file in place; `./demo step 2` goes ba
 | 2 | Peek: Control Plane console › Resource servers › Harbor Bank MCP | one permission per tool |
 | 2 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* (the typo) | it goes through too; the bank screen shows every check passed. A scope says the agent may transfer, not which transfer |
 | 3 | VS Code: select the `# ⬇ step 3 goes here` line (Home, Shift+End), type `confirm`, Tab, Cmd+S. In Claude: `/exit`, then `claude --continue` | server reloads; Claude reconnects with the conversation on screen |
-| 3 | Claude: *Transfer $60 from my account 4821 to Jake's account 2231.* › **Accept** (within a minute) | ThunderID's page "Confirm it's you" › **Use passkey** › Touch ID › "Transfer 60 USD from account 4821 to account 2231" › **Allow** › "Approved. The transfer is going through."; Claude: sent $60. Bank screen: `✓ confirmed with passkey` |
-| 3 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* › **Accept** | **Use passkey** › Touch ID › **Deny** › "Not approved. No money was moved." |
+| 3 | Claude: *Transfer $600 from my account 4821 to Jake's account 2231.* (the same typo) › **Accept** (within a minute) | ThunderID's page "Confirm it's you" › **Use passkey** › Touch ID › "Transfer 600 USD from account 4821 to account 2231" › change the amount to **60** › **Allow** › "Approved. The transfer is going through."; Claude: $60 went through instead of $600. Bank screen: `✓ confirmed with passkey` |
 | 3 | Peek: Control Plane console › Intents › Transfer | $2,000 limit, Maya can only lower |
 | Close | Terminal: `./demo audit` | one timeline: ThunderID's audit events (consents, tokens issued to Maya's Claude for Maya, the bank's approvals) beside Harbor Bank's ALLOW / DENY / WAIT decisions |
 
@@ -118,7 +117,7 @@ spec's scope-minimization guidance recommends. Maya asked for her balance, so th
 asks it to pay Jake, it asks for `transfer` at that moment (step-up), like an app asking for the camera the first
 time you use it.
 
-Optional: lower an amount on the approval page, or ask for $5,000: ThunderID refuses it before Maya is asked, and
+Optional: **Deny** on the approval page ("Not approved. No money was moved."), or ask for $5,000: ThunderID refuses it before Maya is asked, and
 Claude says so ("ThunderID refused this transfer before asking Maya (invalid_authorization_details)").
 
 Why a passkey for approvals only: signing the agent in (steps 1 and 2) uses Maya's password; moving money needs a
@@ -130,7 +129,7 @@ the app's own list instead of refusing, so the server does not rely on it.
 ## Between run-throughs
 
 ```bash
-./demo restore    # balances back, Maya's agent active, Claude signs in fresh next time, passkey kept (~10 s)
+./demo restore    # balances back, Maya's agent active, consent cleared, Claude signs in fresh next time, passkey kept
 ./demo check
 ```
 

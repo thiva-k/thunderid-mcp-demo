@@ -1,7 +1,10 @@
 {
   "_speed": "speed: the fastest anything plays (typing, UI actions, browser clips, sign-in). Long waits are trimmed (start and end kept, quick dissolve over the jump), never sped up. speed_overrides: [{beat, kind?, speed, uncapped?}] sets one segment's limit, still capped by speed unless uncapped is true; a storyboard segment may also carry its own \"speed\".",
-  "speed": 1.5,
+  "speed": 1.0,
+  "_playback": "playback: the rate the finished edit plays at, captions and holds included. 0.8 is a fifth slower than real time.",
+  "playback": 0.8,
   "speed_overrides": [],
+  "stepup_hold": 8.0,
   "name": "rungs",
   "video": "harbor-bank-demo.mp4",
   "clips_dir": "clips",
@@ -58,8 +61,7 @@
       "id": "rung3",
       "beats": [
         "rung3-add",
-        "rung3-confirm-approve",
-        "rung3-confirm-deny"
+        "rung3-confirm-lower"
       ],
       "chip": [
         "Step 3",
@@ -68,12 +70,11 @@
       "card": {
         "label": "High risk",
         "title": "3 · Intent",
-        "sub": "Maya confirms this exact transfer"
+        "sub": "Maya confirms, or lowers, this exact transfer"
       },
       "clips": {
         "rung3-add": "rung3-add",
-        "rung3-confirm-approve": "rung3-confirm-approve",
-        "rung3-confirm-deny": "rung3-confirm-deny"
+        "rung3-confirm-lower": "rung3-confirm-lower"
       }
     },
     {
@@ -133,7 +134,7 @@
       },
       {
         "clip": "signin",
-        "text": "ThunderID asks Maya to add the transfer permission"
+        "text": "ThunderID asks Maya to add transfer, and how long it lasts"
       },
       {
         "claude": "sent ?\\$60\\.|\\$60\\.00 ?(to|transfer)|went ?through",
@@ -146,50 +147,6 @@
       {
         "claude": "sent ?\\$600|\\$600\\.00",
         "text": "The $600 typo goes through too. A scope doesn't say which transfer."
-      }
-    ],
-    "rung3-confirm-approve": [
-      {
-        "claude": "Transfer ?\\$60",
-        "text": "Maya asks for the same $60 transfer again"
-      },
-      {
-        "claude": "needs your approval",
-        "text": "Harbor Bank asks Maya to confirm this exact transfer"
-      },
-      {
-        "clip": "approval",
-        "text": "Maya confirms with her passkey (Touch ID)"
-      },
-      {
-        "clip": "approval",
-        "text": "Maya approves this $60 transfer",
-        "phase": "card"
-      },
-      {
-        "clip": "approval",
-        "phase": "result",
-        "text": "Approved. The $60 goes through"
-      }
-    ],
-    "rung3-confirm-deny": [
-      {
-        "claude": "Transfer ?\\$600",
-        "text": "Next request, for $600 by mistake"
-      },
-      {
-        "clip": "approval",
-        "text": "Maya confirms with her passkey (Touch ID)"
-      },
-      {
-        "clip": "approval",
-        "text": "A $600 typo. Maya sees the amount and denies it",
-        "phase": "card"
-      },
-      {
-        "clip": "approval",
-        "phase": "result",
-        "text": "Denied. No money moved"
       }
     ],
     "rung3-add": [
@@ -205,8 +162,36 @@
       },
       {
         "shell": "audit",
-        "line": "DENY .*\\$600",
-        "text": "The $600 mistake passed on scope alone, and Maya's confirmation stopped it"
+        "line": "ALLOW .*\\$60\\.00.*passkey",
+        "text": "The $600 typo passed on scope alone. With step 3, Maya turned it into the $60 she meant"
+      }
+    ],
+    "rung3-confirm-lower": [
+      {
+        "claude": "Transfer ?\\$600",
+        "text": "The same $600 typo, now with step 3"
+      },
+      {
+        "claude": "needs your approval",
+        "text": "Harbor Bank asks ThunderID, and ThunderID asks Maya"
+      },
+      {
+        "clip": "approval",
+        "text": "Maya confirms with her passkey (Touch ID)"
+      },
+      {
+        "clip": "approval",
+        "phase": "card",
+        "text": "She sees $600, and lowers it to $60"
+      },
+      {
+        "clip": "approval",
+        "phase": "result",
+        "text": "Approved: $60"
+      },
+      {
+        "claude": "instead ?of|lowered ?from",
+        "text": "The bank moves the $60 Maya approved, not the $600 asked"
       }
     ]
   },
@@ -330,7 +315,7 @@
           "t": 1.0,
           "region": [
             0.024,
-            0.475,
+            0.705,
             0.48,
             0.26
           ],
@@ -342,7 +327,7 @@
           "from": 1.9,
           "rect": [
             0.03,
-            0.503,
+            0.849,
             0.465,
             0.108
           ]
@@ -376,5 +361,6 @@
   },
   "approval_touch": {
     "dur": 1.35
-  }
+  },
+  "approval_hold": 6.5
 }

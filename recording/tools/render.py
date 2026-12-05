@@ -37,6 +37,7 @@ OUT = Path(A.out).resolve() if A.out else TOOLS.parent / EDIT.get("video", "harb
 CLIPS = Path(A.clips).resolve() if A.clips else TOOLS.parent / EDIT.get("clips_dir", "clips")
 WORK = RUN / f"render-{EDIT.get('name', 'video')}{'' if A.dpr == 1 else f'-{A.dpr:g}x'}"
 shutil.rmtree(WORK, ignore_errors=True); WORK.mkdir()
+PLAYBACK = float(EDIT.get("playback", 1.0))   # the whole edit plays at this rate; below 1 slows every segment evenly
 CHAPTER_OF = {beat: ch for ch in EDIT["chapters"] for beat in ch["beats"]}
 EXCLUDE = set(EDIT.get("exclude_beats", []))
 FPS = 15
@@ -46,7 +47,7 @@ X264 = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv42
 # Framing regions, as fractions of a 1440x900 page: [x, y, w, h]. Cropped on component edges; logos either whole or out.
 WIDE = [0.12, 0.17, 0.76, 0.62]           # ThunderID logo + the card on the right (sign-in form)
 CONSENT = [0.535, 0.235, 0.33, 0.505]     # consent card ("Review access")
-CONSENT_MORE = [0.535, 0.20, 0.33, 0.58]  # consent card with more permissions (step-up)
+CONSENT_MORE = [0.535, 0.17, 0.33, 0.66]  # step-up consent card: transfer, Remember my decision, Ask me again
 APPROVAL = [0.535, 0.185, 0.33, 0.635]    # Harbor Bank's approval card ("Confirm this transfer")
 AUTH_OK = [0.25, 0.30, 0.50, 0.30]        # Claude Code's "Authentication successful" page, centred
 BANK_RESULT = [0.01, 0.025, 0.44, 0.14]   # Harbor Bank's result page message (top left)
@@ -332,7 +333,7 @@ def plan_browser(seg, first):
         pieces = [(max(trim, 0.9), min(end, max(trim, 0.9) + 2.8), 1.0)]
         return pieces, [{"t": 0, "region": REFUSED}], [], [[0, LOC[seg["kind"]]]], {}
     tr = tr or min(end, tc + 5)
-    hold_end = min(tr, tc + (4.5 if approval else 4.0))
+    hold_end = min(tr, tc + (EDIT.get("approval_hold", 4.5) if approval else 4.0 if first else EDIT.get("stepup_hold", 4.0)))   # step-up: Maya also picks how long
     lead = EDIT.get("approval_lead") if approval else None
     touch = EDIT.get("approval_touch") if lead == "passkey" else None
     if lead == "passkey":     # ThunderID's "Confirm it's you" page comes before the transfer card
@@ -737,9 +738,9 @@ with sync_playwright() as pw:
         p = plans[i]
         page.evaluate("s => setup(s)", p)
         frames = WORK / f"{i:03d}"; frames.mkdir()
-        n, last = max(1, math.ceil(p["dur"] * FPS)), None
+        n, last = max(1, math.ceil(p["dur"] / PLAYBACK * FPS)), None
         for f in range(n):
-            changed = page.evaluate("t => frame(t)", f / FPS)
+            changed = page.evaluate("t => frame(t)", f / FPS * PLAYBACK)
             target = frames / f"{f:05d}.jpg"
             if changed or last is None:
                 page.screenshot(path=str(target), type="jpeg", quality=92); last = target

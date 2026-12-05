@@ -9,6 +9,8 @@
 #   Harbor Online Banking    the bank's app; its sign-up page is where Maya registers her personal agent
 #
 # Maya's personal agent is not in here: she registers it herself (prepare does it through the sign-up page).
+# Her agent asks for consent once per permission set (alwaysPromptConsent: false). Reading alone gets the plain consent
+# screen; once the agent asks to move money, the consent screen also lets Maya choose how long it lasts.
 
 # Harbor Bank's copy of a default personal-agent flow: same steps, with the bank's logo
 # File: Default_Personal_Agent_Authentication_Flow.yaml
@@ -79,6 +81,10 @@ nodes:
     onSuccess: consent_check
   - id: consent_check
     type: TASK_EXECUTION
+    condition:
+      key: '{{ctx(requested_permissions)}}'
+      value: view_account
+      onSkip: consent_check_timed
     layout:
       size:
         width: 244
@@ -90,6 +96,21 @@ nodes:
       name: ConsentExecutor
     onSuccess: auth_assert
     onIncomplete: prompt_consent
+  - id: consent_check_timed
+    type: TASK_EXECUTION
+    layout:
+      size:
+        width: 244
+        height: 113
+      position:
+        x: 2168
+        y: 760
+    properties:
+      promptValidityPeriod: true
+    executor:
+      name: ConsentExecutor
+    onSuccess: auth_assert
+    onIncomplete: prompt_consent_timed
   - id: prompt_consent
     type: PROMPT
     layout:
@@ -117,6 +138,33 @@ nodes:
         action:
           ref: consent_action_deny
           nextNode: consent_check
+  - id: prompt_consent_timed
+    type: PROMPT
+    layout:
+      size:
+        width: 350
+        height: 500
+      position:
+        x: 2168
+        y: 1000
+    meta: '{"components":[{"align":"center","id":"consent_heading","label":"{{ t(consent:title) }}","type":"TEXT","variant":"HEADING_3"},{"align":"center","id":"consent_agent_message","label":"{{ meta(application.name) }} wants to act for you at Harbor Bank.","type":"TEXT","variant":"BODY_1"},{"align":"center","id":"consent_message","label":"view_account lets it see balances and transactions. transfer lets it move money out of your accounts.","type":"TEXT","variant":"BODY_1"},{"components":[{"id":"consent_input","ref":"consent_decisions","required":true,"type":"CONSENT_INPUT"},{"eventType":"SUBMIT","id":"consent_action_allow","label":"{{ t(consent:allow) }}","type":"ACTION","variant":"PRIMARY"},{"eventType":"SUBMIT","id":"consent_action_deny","label":"{{ t(consent:deny) }}","type":"ACTION","variant":"SECONDARY"}],"id":"consent_block","type":"BLOCK"}]}'
+    prompts:
+      - inputs:
+          - ref: consent_input
+            type: CONSENT_INPUT
+            identifier: consent_decisions
+            required: true
+        action:
+          ref: consent_action_allow
+          nextNode: consent_check_timed
+      - inputs:
+          - ref: consent_input
+            type: CONSENT_INPUT
+            identifier: consent_decisions
+            required: true
+        action:
+          ref: consent_action_deny
+          nextNode: consent_check_timed
   - id: auth_assert
     type: TASK_EXECUTION
     layout:
@@ -368,7 +416,7 @@ nodes:
         - type: BOOLEAN_INPUT
           identifier: alwaysPromptConsent
           required: false
-          defaultValue: true
+          defaultValue: false
           constant: true
     onSuccess: agent_credentials
     onFailure: prompt_agent_details

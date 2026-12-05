@@ -3,7 +3,7 @@ console (video), the curl 401 (text), and stills of the key screens. Writes reco
 recording/tools/render.py turns into clips.
 
 Start from a prepared stage:  ./demo prepare && ./demo up   then:  verify/.venv/bin/python verify/record_run.py
-Each segment carries a "beat" (rung1-read, rung2-act, rung3-add, restart, rung3-confirm-approve, rung3-confirm-deny,
+Each segment carries a "beat" (rung1-read, rung2-act, rung3-add, restart, rung3-confirm-lower,
 closing-audit) so the deck can use one clip per live slide; "restart" is cut in the edit. Console peeks (stills and
 short clips) go to recording/run/peeks/. Maya's passkey on the approval page is the self-check's virtual passkey
 (thunderid/selfcheck-passkey.json, registered by ./demo prepare) on a virtual authenticator standing in for Touch ID.
@@ -207,7 +207,7 @@ class Claude:
             if not url:
                 raise SystemExit("step-up did not open the browser")
             browser_sign_in(url, step_up_grant, "consent-stepup",
-                            "Step-up: ThunderID's consent screen adds transfer")
+                            "Step-up: ThunderID's consent screen adds transfer, and Maya chooses how long")
             # Claude Code cancels the bank's confirmation prompt in a session that just signed in; if one still
             # shows, decline it so the beat ends the same way
             for _ in range(30):
@@ -361,11 +361,24 @@ def browser_sign_in(url, grant, shot, caption):
             page.wait_for_timeout(1500)
             for box in page.locator("input[type=checkbox]").all():
                 label = box.evaluate("el => el.closest('label, li, div')?.innerText || ''")
+                if "Remember my decision" in label:   # stays ticked: Maya keeps her decision
+                    continue
                 if any(g in label for g in grant) != box.is_checked():
                     box.hover()
                     page.wait_for_timeout(400)
                     box.click()
                     page.wait_for_timeout(700)
+            ask_again = page.get_by_role("combobox")
+            if ask_again.count():   # moving money: Maya chooses how long her consent lasts, 1 hour as on stage
+                ask_again.first.hover()
+                page.wait_for_timeout(500)
+                ask_again.first.click()
+                page.wait_for_timeout(800)
+                one_hour = page.get_by_role("option").filter(has_text="1 hour").first
+                one_hour.hover()
+                page.wait_for_timeout(500)
+                one_hour.click()
+                page.wait_for_timeout(1000)
             page.wait_for_timeout(1200)
             page.screenshot(path=str(OUT / "shots" / f"{shot}.png"))   # toggles as Maya sets them, before Allow
             page.get_by_role("button", name="Allow").hover()
@@ -397,6 +410,15 @@ def browser_approve(url, mode):
         use_passkey.click()   # the virtual authenticator answers as Touch ID would
         page.get_by_role("button", name="Deny").wait_for(timeout=30000)
         page.wait_for_timeout(2500)
+        if mode == "lower":   # Maya fixes the typo: ThunderID lets her lower the amount, never raise it
+            page.screenshot(path=str(OUT / "shots" / "approval-asked.png"))
+            amount = page.locator("input[type=number]")
+            amount.hover()
+            page.wait_for_timeout(600)
+            amount.click(click_count=3)
+            page.wait_for_timeout(300)
+            amount.press_sequentially("60", delay=220)
+            page.wait_for_timeout(1800)
         page.screenshot(path=str(OUT / "shots" / f"approval-{mode}.png"))
         target = page.get_by_role("button", name="Deny" if mode == "deny" else re.compile(r"^(Allow|Approve)$"))
         target.hover()
@@ -409,8 +431,8 @@ def browser_approve(url, mode):
         path = cast.stop()
         ctx.close()
         b.close()
-    what = "Maya approves the exact transfer on ThunderID's page" if mode != "deny" else \
-        "Maya denies it on ThunderID's page"
+    what = {"deny": "Maya denies it on ThunderID's page",
+            "lower": "Maya lowers it to $60 and approves on ThunderID's page"}.get(mode, "Maya approves the exact transfer on ThunderID's page")
     CLIPS.append({"kind": "approval", "start": start, "end": now(), "video": path, "caption": what})
     say(f"browser: {what} → {body}")
 
@@ -593,12 +615,10 @@ try:
     shell("claude --continue", "", "Claude terminal", "")
     claude = Claude(args=("--continue",), caption="")
 
-    BEAT = "rung3-confirm-approve"
-    claude.ask(TX60, "Harbor Bank asks Maya to confirm exactly this transfer", approval="allow")
+    BEAT = "rung3-confirm-lower"
+    claude.ask("Transfer $600 from my account 4821 to Jake's account 2231.", "The same $600 typo: Maya lowers it to $60",
+               approval="lower")
     after_approve = balance("4821")
-    BEAT = "rung3-confirm-deny"
-    claude.ask("Transfer $600 from my account 4821 to Jake's account 2231.", "Maya denies a transfer she didn't mean",
-               approval="deny")
     bank_still("bank-step3")
 
     BEAT = "closing-audit"
@@ -610,7 +630,7 @@ finally:
     (OUT / "storyboard.json").write_text(json.dumps({"cols": COLS, "rows": ROWS, "segments": BOARD}, indent=1, default=str))
     end_balance = balance("4821")
     say(f"4821: start {start_balance}, after step 2 {globals().get('after_step2')} (expect 4760.18), "
-        f"after step 3 approve {globals().get('after_approve')} (expect 4700.18), end {end_balance}")
+        f"after step 3 lowered to $60 {globals().get('after_approve')} (expect 4700.18), end {end_balance}")
     decisions = [re.sub(r"\x1b\[[0-9;]*m", "", l).strip() for l in (DEMO / "thunderid" / "server.log").read_text().splitlines()
                  if re.search(r"ALLOW|DENY|WAIT", l)]
     say("server decisions (last 12):\n  " + "\n  ".join(decisions[-12:]))

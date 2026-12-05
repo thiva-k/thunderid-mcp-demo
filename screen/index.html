@@ -60,10 +60,10 @@ async function tick() {
     const acts = events.filter(e => e.kind === "ACT");
     if (acts.length) document.getElementById("act").textContent = acts[acts.length - 1].what;
     const since = acts.length ? events.lastIndexOf(acts[acts.length - 1]) + 1 : 0;
-    const shown = events.slice(since).filter(e => e.kind !== "ACT").slice(-6).reverse();
+    const shown = events.slice(since).filter(e => e.kind !== "ACT").slice(-4);   // oldest first, so the story reads top to bottom
     if (events.length !== seen) {
       document.getElementById("events").innerHTML = shown.length ? shown.map((e, i) =>
-        `<div class="ev ${e.kind} ${i === 0 && events.length > seen ? "new" : ""}"><span class="k">${e.kind}</span><span class="w">${esc(e.what)}</span>` +
+        `<div class="ev ${e.kind} ${i === shown.length - 1 && events.length > seen ? "new" : ""}"><span class="k">${e.kind}</span><span class="w">${esc(e.what)}</span>` +
         (e.why ? `<span class="why">${esc(e.why)}</span>` : "") + `<span class="y">${esc(e.who)}</span></div>`).join("")
         : '<p class="empty">No calls yet.</p>';
       seen = events.length;
