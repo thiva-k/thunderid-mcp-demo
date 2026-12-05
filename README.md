@@ -99,7 +99,7 @@ Rescue: `./demo step 3` puts the finished file in place; `./demo step 2` goes ba
 
 | Step | Do | Expect |
 |---|---|---|
-| 1 | Terminal: `curl -si localhost:8000/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` | `401` and `www-authenticate: Bearer resource_metadata=...` |
+| 1 | Terminal: `curl -si localhost:8000/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` | `401` and `www-authenticate: Bearer resource_metadata=..., scope="view_account"`: where to sign in, and the scope to start with |
 | 1 | Terminal: `curl -s localhost:8000/.well-known/oauth-protected-resource/mcp \| jq` | `authorization_servers: ["https://localhost:8190"]`, `scopes_supported: ["view_account"]`: where to sign in, and reading only |
 | 1 | Terminal in `maya/`: `claude mcp login harbor`. Browser: `maya` / `Maya@1234`; consent "Maya's Claude wants to act for you at Harbor Bank" lists only **view_account**: tick it › Allow | login completes |
 | 1 | `claude`, then *Show my account 4821.* | balance |

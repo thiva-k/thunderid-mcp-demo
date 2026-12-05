@@ -1,6 +1,7 @@
 """Plumbing behind server.py's checks, kept here so server.py holds only the lines worth reading aloud.
 
-  ThunderIDResourceServer       FastMCP's RemoteAuthProvider, publishing ThunderID's issuer exactly in the metadata
+  ThunderIDResourceServer       FastMCP's RemoteAuthProvider, publishing ThunderID's issuer exactly in the metadata;
+                                its 401 also names the scope to start with (scope="view_account")
   trust_demo_certificate()      httpx client that trusts the demo ThunderID's self-signed certificate
   require_scopes(map)           HTTP layer: a tool call without its scope gets 403 insufficient_scope (step-up)
   approve_in_browser(ctx, d)    MCP URL elicitation (2025-11-25): Maya confirms exactly this transfer on ThunderID's
@@ -58,6 +59,30 @@ class ThunderIDResourceServer(RemoteAuthProvider):
                                 headers={"Cache-Control": "public, max-age=3600"})
 
         return [Route(r.path, metadata, methods=["GET", "OPTIONS"]) if r in prm else r for r in routes]
+
+    def get_middleware(self):
+        # MCP 2025-11-25: a 401 SHOULD name the scope to request; FastMCP's names only the metadata
+        return super().get_middleware() + [Middleware(_StartScope, scopes=" ".join(self._scopes_supported or []))]
+
+
+class _StartScope:
+    """Adds scope="..." to the 401 challenge, so the agent asks for exactly what reading needs."""
+
+    def __init__(self, app, scopes):
+        self.app, self.scopes = app, scopes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not self.scopes:
+            return await self.app(scope, receive, send)
+
+        async def send_with_scope(message):
+            if message["type"] == "http.response.start" and message["status"] == 401:
+                message["headers"] = [(k, v + f', scope="{self.scopes}"'.encode())
+                                      if k.lower() == b"www-authenticate" and b"scope=" not in v else (k, v)
+                                      for k, v in message["headers"]]
+            await send(message)
+
+        return await self.app(scope, receive, send_with_scope)
 
 
 # ── Check 2: the MCP scope challenge ────────────────────────────────────────────────────────────────

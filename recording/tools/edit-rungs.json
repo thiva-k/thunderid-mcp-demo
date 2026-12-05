@@ -100,7 +100,7 @@
     "rung1-read": [
       {
         "shell": "-si localhost:8000/mcp",
-        "text": "No token, so the server returns 401 and points to its auth metadata"
+        "text": "No token: 401, naming its auth metadata and the scope to start with, view_account"
       },
       {
         "shell": "oauth-protected-resource",

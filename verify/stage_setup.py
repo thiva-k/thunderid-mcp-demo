@@ -561,6 +561,8 @@ def check_server():
                        headers={"Accept": "application/json, text/event-stream"})
             meta = h.get(f"{base}/.well-known/oauth-protected-resource/mcp").json()
         check("MCP server answers 401 without a token", r.status_code == 401, str(r.status_code))
+        check("the 401 names the scope to start with (view_account)",
+              'scope="view_account"' in r.headers.get("www-authenticate", ""), r.headers.get("www-authenticate", ""))
         with http() as h:
             issuer = h.get(f"{DP}/.well-known/oauth-authorization-server").json()["issuer"]
         check("metadata names ThunderID's issuer exactly", meta.get("authorization_servers") == [issuer],
