@@ -2,7 +2,7 @@
   "_speed": "speed: the fastest anything plays (typing, UI actions, browser clips, sign-in). Long waits are trimmed (start and end kept, quick dissolve over the jump), never sped up. speed_overrides: [{beat, kind?, speed, uncapped?}] sets one segment's limit, still capped by speed unless uncapped is true; a storyboard segment may also carry its own \"speed\".",
   "speed": 1.0,
   "_playback": "playback: the rate the finished edit plays at, captions and holds included. 0.8 is a fifth slower than real time.",
-  "playback": 0.8,
+  "playback": 1.0,
   "speed_overrides": [],
   "stepup_hold": 8.0,
   "name": "rungs",
@@ -177,7 +177,7 @@
       },
       {
         "clip": "approval",
-        "text": "Maya confirms with her passkey (Touch ID)"
+        "text": "ThunderID asks for MFA, here a passkey (Touch ID)"
       },
       {
         "clip": "approval",
@@ -362,5 +362,144 @@
   "approval_touch": {
     "dur": 1.35
   },
-  "approval_hold": 6.5
+  "approval_hold": 6.5,
+  "_callouts": "callouts: {beat: [{at, rect, text, hold?}]}. The clip pauses at `at` (seconds into the beat's clip without pauses) for `hold` seconds (default 3.5), dims everything but `rect` ([left, top, width, height] in frame pixels) and shows `text` beside it.",
+  "callouts": {
+    "rung1-read": [
+      {
+        "at": 2.4,
+        "rect": [
+          104,
+          236,
+          1712,
+          112
+        ],
+        "text": "No token, so the bank answers 401. The header says where its auth metadata is, and asks for view_account only."
+      },
+      {
+        "at": 5.6,
+        "rect": [
+          104,
+          268,
+          900,
+          196
+        ],
+        "text": "The metadata names ThunderID as the authorization server, and view_account as all it needs to start."
+      },
+      {
+        "at": 16.8,
+        "rect": [
+          560,
+          536,
+          800,
+          104
+        ],
+        "text": "Maya allows one permission: view_account, reading only. Allow or Deny is hers, on ThunderID’s page."
+      },
+      {
+        "at": 26.0,
+        "rect": [
+          104,
+          372,
+          1712,
+          72
+        ],
+        "text": "Claude reads the balance with a token meant for this bank only, acting for Maya."
+      }
+    ],
+    "rung2-act": [
+      {
+        "at": 5.6,
+        "rect": [
+          104,
+          436,
+          1712,
+          64
+        ],
+        "text": "403: reading isn’t enough. The bank names the missing scope, transfer, so Claude Code asks Maya for it."
+      },
+      {
+        "at": 14.4,
+        "rect": [
+          636,
+          452,
+          648,
+          220
+        ],
+        "text": "ThunderID adds transfer at the moment it’s needed. Because money can move, Maya also picks how long: 1 hour."
+      },
+      {
+        "at": 18.0,
+        "rect": [
+          104,
+          612,
+          1712,
+          76
+        ],
+        "text": "With transfer in the token, the $60 goes through."
+      },
+      {
+        "at": 27.6,
+        "rect": [
+          104,
+          612,
+          1712,
+          76
+        ],
+        "text": "The $600 typo goes through too. The scope says the agent may transfer, not which transfer Maya meant."
+      }
+    ],
+    "rung3-confirm-lower": [
+      {
+        "at": 5.6,
+        "rect": [
+          104,
+          648,
+          1712,
+          144
+        ],
+        "text": "The bank pushed this exact transfer to ThunderID. Claude only shows Maya the link; it never sees her answer."
+      },
+      {
+        "at": 10.8,
+        "rect": [
+          440,
+          296,
+          1048,
+          488
+        ],
+        "text": "First, MFA, just now: here a passkey. The agent can’t do this for her."
+      },
+      {
+        "at": 13.12,
+        "rect": [
+          592,
+          376,
+          744,
+          256
+        ],
+        "text": "ThunderID shows exactly what the bank asked for: 600 USD from 4821 to 2231."
+      },
+      {
+        "at": 18.4,
+        "rect": [
+          656,
+          560,
+          624,
+          60
+        ],
+        "text": "Maya lowers it to $60. ThunderID lets her lower the amount, never raise it."
+      },
+      {
+        "at": 22.0,
+        "rect": [
+          104,
+          612,
+          1712,
+          76
+        ],
+        "text": "The bank moves the $60 Maya approved, and tells Claude it was lowered from $600."
+      }
+    ]
+  }
 }

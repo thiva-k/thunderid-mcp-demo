@@ -29,6 +29,11 @@
              color:#EEF2FF; padding:12px 24px; border-radius:14px; background:rgba(11,22,51,.88);
              border:1px solid var(--edge); box-shadow:0 10px 30px rgba(0,0,0,.35); letter-spacing:-.005em; }
   #caption:empty { display:none; }
+  #note-box { position:absolute; z-index:6; border:4px solid #FF7A3D; border-radius:12px; pointer-events:none;
+              box-shadow:0 0 0 9999px rgba(5,10,28,.6); }
+  #note-text { position:absolute; z-index:7; max-width:760px; font-size:30px; font-weight:500; line-height:1.35; color:#FFFFFF;
+               padding:16px 24px; border-radius:14px; background:#0E1A3A; border:2px solid #FF7A3D;
+               box-shadow:0 14px 36px rgba(0,0,0,.5); }
   .panel { position:relative; width:1728px; height:860px; background:var(--term); border:1px solid var(--edge);
            border-radius:16px; overflow:hidden; box-shadow:0 24px 70px rgba(0,0,0,.45); }
   .bar { height:46px; display:flex; align-items:center; gap:10px; padding:0 20px; background:#0F1B3D;
@@ -315,7 +320,7 @@ function touchCard() {
       <svg id="ok" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" fill="#52D07A"/>
         <path d="M32 51 L45 64 L69 38" fill="none" stroke="#06210F" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"
               pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/></svg></div>
-    <h2>Touch ID</h2><p>Maya touches the fingerprint sensor</p>`;
+    <h2>Touch ID</h2><p>Touch ID to continue</p>`;
   $("content").appendChild(card);
   const paths = [...card.querySelectorAll("#fp path")], ok = card.querySelector("#ok"), tick = ok.querySelector("path");
   const ring = card.querySelector(".ring"), fp = card.querySelector("#fp");
@@ -447,6 +452,23 @@ window.setup = (seg) => {
   $("content").style.top = "84px"; $("content").style.height = "896px";
   current = R[seg.type](seg);
   if (seg.type === "claude") seg.snapPan = true;
+};
+window.note = (c) => {   // a pause note: spotlight on c.rect (frame pixels) and c.text beside it; null clears it
+  let b = $("note-box"), x = $("note-text");
+  if (!c) { if (b) { b.remove(); x.remove(); $("caption").style.visibility = ""; } return; }
+  if (!b) {
+    b = document.createElement("div"); b.id = "note-box"; document.body.appendChild(b);
+    x = document.createElement("div"); x.id = "note-text"; document.body.appendChild(x);
+  }
+  $("caption").style.visibility = "hidden";
+  const [l, t, w, h] = c.rect;
+  Object.assign(b.style, {left: l + "px", top: t + "px", width: w + "px", height: h + "px"});
+  x.textContent = c.text;
+  const tw = x.offsetWidth, th = x.offsetHeight, gap = 24;
+  const below = t + h + gap + th <= 1040;
+  const top = below ? t + h + gap : Math.max(96, t - gap - th);
+  const left = Math.min(Math.max(24, l + w / 2 - tw / 2), 1896 - tw);
+  Object.assign(x.style, {left: left + "px", top: top + "px"});
 };
 window.frame = (t) => new Promise(async res => {
   chrome(t);

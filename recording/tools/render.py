@@ -52,6 +52,7 @@ APPROVAL = [0.535, 0.185, 0.33, 0.635]    # Harbor Bank's approval card ("Confir
 AUTH_OK = [0.25, 0.30, 0.50, 0.30]        # Claude Code's "Authentication successful" page, centred
 BANK_RESULT = [0.01, 0.025, 0.44, 0.14]   # Harbor Bank's result page message (top left)
 REFUSED = [0.30, 0.70, 0.40, 0.15]
+PASSKEY_ZOOM = 0.8                        # seconds to zoom from the whole page into a card that opens a page
 PASSKEY = [0.46, 0.17, 0.48, 0.40]        # ThunderID's "Confirm it's you" passkey card        # ThunderID's "Oops, that didn't work" message
 AGENT = [0.20, 0.08, 0.78, 0.60]          # console: agent header, Actions, Access mode card
 DIALOG = [0.30, 0.27, 0.40, 0.46]         # console: Suspend agent dialog
@@ -338,7 +339,7 @@ def plan_browser(seg, first):
     touch = EDIT.get("approval_touch") if lead == "passkey" else None
     if lead == "passkey":     # ThunderID's "Confirm it's you" page comes before the transfer card
         tz = tc - 0.15        # "Use passkey" was clicked; the transfer card has not appeared yet
-        pieces = [(max(trim + 0.6, tc - 1.6), tz, 1.0)]
+        pieces = [(max(trim + 0.6, tc - 1.6 - PASSKEY_ZOOM), tz, 1.0)]   # extra time on the page for the zoom
         if touch:             # the fingerprint step, illustrated over the held page (swap point for a real recording)
             pieces.append((tz, tz, 0, touch.get("dur", 1.3)))
         pieces.append((tc, hold_end, 1.0))
@@ -356,11 +357,12 @@ def plan_browser(seg, first):
     o_c, o_r = to_out(tc), to_out(tr)
     jumps = to_out.jumps
     if lead == "passkey":
-        keys = [{"t": 0, "region": PASSKEY}, {"t": o_c + 0.05, "region": card, "ease": 0.5}]
+        keys = [{"t": 0, "region": WIDE}, {"t": PASSKEY_ZOOM, "region": PASSKEY, "ease": 0.7},   # from the whole page into the card
+                {"t": o_c + 0.05, "region": card, "ease": 0.5}]
     elif first:   # one of the few zooms: from the wider view into the card as it appears
         keys = [{"t": 0, "region": WIDE}, {"t": o_c + (0.5 if approval else 0.15), "region": card, "ease": 0.7}]
-    else:
-        keys = [{"t": 0, "region": card}]
+    else:         # a later page (the step-up consent): open on the whole page, then zoom into the card
+        keys = [{"t": 0, "region": WIDE}, {"t": PASSKEY_ZOOM, "region": card, "ease": 0.7}]
     keys.append({"t": o_r, "region": BANK_RESULT if approval else AUTH_OK})
     locs = [[0, LOC[seg["kind"]]], [o_r, "Browser · Harbor Bank" if approval else "Browser · Claude Code"]]
     info = {"result": o_r, "card": o_c, "src": src, "jumps": jumps}
@@ -717,6 +719,30 @@ for n, i in enumerate(shown_idx):
         nxt_first = next_p["caps"][0][1] if next_p and next_p["type"] != "card" else ""
         p["capOut"] = bool(p["caps"]) and p["caps"][-1][1] != nxt_first
 
+CALLOUTS = EDIT.get("callouts", {})
+beat_clock = {}
+
+
+def pause_schedule(seg, d_out):
+    """Output frames for one segment as (time, note): the plain timeline, held still for each callout that falls in it.
+    A callout's "at" is seconds into its beat's clip without pauses, so it stays put when earlier callouts change."""
+    beat = seg.get("beat")
+    counted = beat and seg["type"] != "card" and not seg.get("peek")
+    start = beat_clock.get(beat, 0.0)
+    notes = sorted((c["at"] - start, c) for c in CALLOUTS.get(beat, []) if counted and start <= c["at"] < start + d_out) \
+        if counted else []
+    sched = []
+    for f in range(max(1, math.ceil(d_out * FPS))):
+        t = f / FPS
+        while notes and notes[0][0] <= t:
+            tn, c = notes.pop(0)
+            sched += [(tn, {"rect": c["rect"], "text": c["text"]})] * int(round(c.get("hold", 3.5) * FPS))
+        sched.append((t, None))
+    if counted:
+        beat_clock[beat] = start + d_out
+    return sched
+
+
 # ---------- draw ----------
 parts = {}
 with sync_playwright() as pw:
@@ -738,9 +764,10 @@ with sync_playwright() as pw:
         p = plans[i]
         page.evaluate("s => setup(s)", p)
         frames = WORK / f"{i:03d}"; frames.mkdir()
-        n, last = max(1, math.ceil(p["dur"] / PLAYBACK * FPS)), None
-        for f in range(n):
-            changed = page.evaluate("t => frame(t)", f / FPS * PLAYBACK)
+        sched, last = pause_schedule(seg, p["dur"] / PLAYBACK), None
+        for f, (t, note) in enumerate(sched):
+            page.evaluate("c => note(c)", note)
+            changed = page.evaluate("t => frame(t)", t * PLAYBACK)
             target = frames / f"{f:05d}.jpg"
             if changed or last is None:
                 page.screenshot(path=str(target), type="jpeg", quality=92); last = target
